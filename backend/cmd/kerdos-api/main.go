@@ -71,6 +71,22 @@ func run(log *slog.Logger) error {
 		a.Parser = &ai.Claude{APIKey: cfg.AnthropicAPIKey, Model: cfg.AnthropicModel, BaseURL: cfg.AnthropicBaseURL, HTTP: httpClient, Log: log}
 	}
 	a.JiniusURL, a.JiniusProductionURL = cfg.JiniusBaseURL, cfg.JiniusProductionURL
+	a.JiniusSyncEvery = cfg.JiniusSyncInterval
+	switch {
+	case cfg.JiniusMode == "mock":
+	case cfg.JiniusClientID != "" && cfg.JiniusClientSecret != "":
+		base := cfg.JiniusBaseURL
+		if base == "" {
+			base = jinius.IntegrationURL
+		}
+		a.Deliverer = &jinius.HTTP{
+			Tokens:    &jinius.TokenSource{BaseURL: strings.TrimRight(base, "/"), ClientID: cfg.JiniusClientID, ClientSecret: cfg.JiniusClientSecret, HTTP: httpClient},
+			PublicURL: cfg.PublicURL, HTTP: httpClient,
+			Issuer: jinius.Party{VATNumber: cfg.JiniusIssuerVAT, TaxID: cfg.JiniusIssuerTIC, RegNumber: cfg.JiniusIssuerReg},
+		}
+	case cfg.JiniusMode == "real":
+		return errors.New("KERDOS_JINIUS=real needs JINIUS_CLIENT_ID and JINIUS_CLIENT_SECRET")
+	}
 	if cfg.SMTPHost != "" {
 		a.Mailer = mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}
 	}
@@ -101,7 +117,7 @@ func run(log *slog.Logger) error {
 	if cfg.AnthropicAPIKey != "" {
 		parser = "claude (" + cfg.AnthropicModel + ")"
 	}
-	log.Info("kerdos-api starting", "addr", cfg.HTTPAddr, "bank", cfg.BankMode, "mailer", a.Mailer.Provider(), "parser", parser, "demo", cfg.Demo, "auth", cfg.AuthMode, "google", a.Google != nil,
+	log.Info("kerdos-api starting", "addr", cfg.HTTPAddr, "bank", cfg.BankMode, "mailer", a.Mailer.Provider(), "jinius", a.Deliverer.Name(), "parser", parser, "demo", cfg.Demo, "auth", cfg.AuthMode, "google", a.Google != nil,
 		"sheets", a.Google != nil && a.TokenBox != nil)
 
 	mockupDir := ""
@@ -112,6 +128,14 @@ func run(log *slog.Logger) error {
 		}
 	}
 
+	if a.Deliverer.Name() == "jinius" {
+		// Our own company as Jinius knows it, for the invoice form. Not fatal: the worker retries.
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		if err := a.SyncJiniusCompany(cctx); err != nil {
+			log.Warn("Jinius company details not loaded yet", "err", err)
+		}
+		cancel()
+	}
 	go a.Run(ctx, cfg.WorkerInterval)
 
 	srv := &http.Server{

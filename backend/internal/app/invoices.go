@@ -37,11 +37,17 @@ type Invoice struct {
 	PayToken         string     `json:"pay_token,omitempty"`
 	SentAt           *time.Time `json:"sent_at"`
 	PaidAt           *time.Time `json:"paid_at"`
+	// Where it stands on Jinius: its status there (WaitingApproval, Approved, Paid, Rejected,
+	// Voided, InReview), "email_only" when the client isn't on Jinius, "" before it was sent.
+	JiniusStatus string `json:"jinius_status"`
+	JiniusError  string `json:"jinius_error,omitempty"`
 }
 
 const invoiceSelect = `SELECT id::text, number, direction, counterparty_id::text, counterparty_name, coalesce(description, ''),
 	amount_cents, vat_cents, paid_cents, outstanding_cents, currency::text, issue_date, due_date, status, display_status,
-	days_overdue, is_financed, source, source_text, payment_link_url, coalesce(pay_token, ''), sent_at, paid_at
+	days_overdue, is_financed, source, source_text, payment_link_url, coalesce(pay_token, ''), sent_at, paid_at,
+	coalesce((SELECT j.jinius_status FROM invoices j WHERE j.id = invoice_overview.id), ''),
+	coalesce((SELECT j.jinius_error FROM invoices j WHERE j.id = invoice_overview.id), '')
 	FROM invoice_overview `
 
 type scanner interface{ Scan(dest ...any) error }
@@ -52,7 +58,8 @@ func scanInvoice(s scanner) (Invoice, error) {
 	var sent, paid sql.NullTime
 	err := s.Scan(&i.ID, &i.Number, &i.Direction, &i.CounterpartyID, &i.CounterpartyName, &i.Description,
 		&i.AmountCents, &i.VATCents, &i.PaidCents, &i.OutstandingCents, &i.Currency, &i.IssueDate.Time, &i.DueDate.Time,
-		&i.Status, &i.DisplayStatus, &i.DaysOverdue, &i.IsFinanced, &i.Source, &srcText, &link, &i.PayToken, &sent, &paid)
+		&i.Status, &i.DisplayStatus, &i.DaysOverdue, &i.IsFinanced, &i.Source, &srcText, &link, &i.PayToken, &sent, &paid,
+		&i.JiniusStatus, &i.JiniusError)
 	i.SourceText, i.PaymentLinkURL, i.SentAt, i.PaidAt = strPtr(srcText), strPtr(link), timePtr(sent), timePtr(paid)
 	return i, err
 }
@@ -155,6 +162,9 @@ func (a *App) GetInvoice(ctx context.Context, id string) (InvoiceDetail, error) 
 type NewInvoice struct {
 	CounterpartyID string       `json:"counterparty_id"`
 	Lines          []parse.Line `json:"lines"`
+	// ExemptionReason is printed (and sent to Jinius) for exempt or zero-rated lines; a standard
+	// text per category when empty.
+	ExemptionReason string `json:"exemption_reason,omitempty"`
 }
 
 // SentInvoice is an invoice that was just sent, with what happened to its email copy.
@@ -174,22 +184,31 @@ func (a *App) CreateInvoice(ctx context.Context, u User, in NewInvoice) (SentInv
 		if l.QuantityMilli <= 0 || l.UnitPriceCents <= 0 || strings.TrimSpace(l.Description) == "" {
 			return SentInvoice{}, badRequest("bad_line", "each line needs a description, a quantity and a price above zero")
 		}
+		if _, ok := jinius.TaxCodes[l.TaxCode]; l.TaxCode != "" && !ok {
+			return SentInvoice{}, badRequest("bad_vat", "unknown VAT category "+l.TaxCode+": use NineteenPercent, NinePercent, FivePercent, ThreePercent, None, Exempted, ReverseCharge, ExportItem, EeaIntraCommunity or OutsideVatScope")
+		}
 	}
-	return a.createAndSend(ctx, u, in.CounterpartyID, in.Lines, "manual", "")
+	if len(in.ExemptionReason) > 250 {
+		return SentInvoice{}, badRequest("bad_exemption_reason", "the VAT exemption reason is at most 250 characters")
+	}
+	return a.createAndSendWith(ctx, u, in.CounterpartyID, in.Lines, "manual", "", strings.TrimSpace(in.ExemptionReason))
 }
 
 // createAndSend writes the invoice and its lines, then delivers it at once (automatic
 // invoicing) and sends the email copy. If delivery fails the invoice stays a draft and the
 // error says why. The email's real outcome is in SentInvoice.Email.
 func (a *App) createAndSend(ctx context.Context, u User, counterpartyID string, lines []parse.Line, source, sourceText string) (SentInvoice, error) {
+	return a.createAndSendWith(ctx, u, counterpartyID, lines, source, sourceText, "")
+}
+
+func (a *App) createAndSendWith(ctx context.Context, u User, counterpartyID string, lines []parse.Line, source, sourceText, exemptionReason string) (SentInvoice, error) {
 	var id string
 	err := a.tx(ctx, func(tx *sql.Tx) error {
-		var vatRate string
-		var terms int64
-		if err := tx.QueryRowContext(ctx, `SELECT (CASE WHEN vat_registered THEN vat_rate_percent ELSE 0 END)::text, payment_terms_days FROM company`).
-			Scan(&vatRate, &terms); err != nil {
+		co, err := a.loadCompany(ctx, tx)
+		if err != nil {
 			return err
 		}
+		terms := co.terms
 		desc := lines[0].Description
 		if len(lines) > 1 {
 			desc = fmt.Sprintf("%s and %d more", desc, len(lines)-1)
@@ -204,9 +223,28 @@ func (a *App) createAndSend(ctx context.Context, u User, counterpartyID string, 
 			}
 			return err
 		}
+		if exemptionReason != "" {
+			if _, err := tx.ExecContext(ctx, `UPDATE invoices SET exemption_reason = $2 WHERE id = $1`, id, exemptionReason); err != nil {
+				return err
+			}
+		}
 		for i, l := range lines {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO invoice_lines (invoice_id, position, description, quantity, unit, unit_price_cents, vat_rate_percent)
-				VALUES ($1, $2, $3, $4::numeric, $5, $6, $7::numeric)`, id, i+1, l.Description, l.Quantity(), l.Unit, l.UnitPriceCents, vatRate); err != nil {
+			// Each line has a VAT category; the rate the database computes VAT with follows from it.
+			code := l.TaxCode
+			if code == "" {
+				code = co.defaultTaxCode()
+			}
+			rate, ok := jinius.RateHundredths(code)
+			if !ok {
+				return badRequest("bad_vat", "unknown VAT category "+code)
+			}
+			unit := l.Unit
+			if unit == "" {
+				unit = "service"
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO invoice_lines (invoice_id, position, description, quantity, unit, unit_price_cents, vat_rate_percent, tax_code)
+				VALUES ($1, $2, $3, $4::numeric, $5, $6, $7::numeric, $8)`, id, i+1, l.Description, l.Quantity(), unit, l.UnitPriceCents,
+				fmt.Sprintf("%d.%02d", rate/100, rate%100), code); err != nil {
 				return err
 			}
 		}
@@ -233,25 +271,42 @@ func (a *App) sendInvoice(ctx context.Context, u User, id string) (SentInvoice, 
 		return SentInvoice{Invoice: inv}, err
 	}
 	if email == "" {
+		a.noteJiniusError(ctx, id, inv.CounterpartyName+" has no email address")
 		return SentInvoice{Invoice: inv}, conflict("no_email", inv.CounterpartyName+" has no email address, so the invoice wasn't sent")
 	}
-	d, err := a.Deliverer.Deliver(ctx, jinius.Invoice{ID: inv.ID, Number: inv.Number, ClientName: inv.CounterpartyName, ClientEmail: email,
-		AmountCents: inv.AmountCents, DueDate: inv.DueDate.Time, PayToken: inv.PayToken})
+	e, err := a.loadEinvoice(ctx, a.DB, id, true)
+	if err != nil {
+		return SentInvoice{Invoice: inv}, err
+	}
+	// Issue it on Jinius. A client that isn't on Jinius (fewer than two of VAT number, TIC and
+	// registration number, or unknown to Jinius) still gets the invoice: by email, with the PDF.
+	d, err := a.Deliverer.Deliver(ctx, e.Jinius)
+	jiniusStatus, jiniusErr := d.Status, ""
+	if errors.Is(err, jinius.ErrRecipientNotOnJinius) {
+		a.Log.Info("invoice sent by email only", "invoice", inv.Number, "reason", err)
+		d = jinius.Delivery{PaymentLinkURL: a.PublicURL + "/pay/" + inv.PayToken}
+		jiniusStatus, jiniusErr, err = "email_only", err.Error(), nil
+	}
 	if err != nil {
 		a.Log.Error("invoice delivery failed", "invoice", inv.Number, "err", err)
+		a.noteJiniusError(ctx, id, err.Error())
 		return SentInvoice{Invoice: inv}, conflict("delivery_failed", "invoice "+inv.Number+" was created but not sent: "+err.Error())
+	}
+	if len(d.Warnings) > 0 {
+		jiniusErr = strings.Join(d.Warnings, "; ")
 	}
 	var msgID string
 	err = a.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE invoices SET status = 'sent', sent_at = now(), provider = $2, external_id = $3, payment_link_url = $4
-			WHERE id = $1 AND status = 'draft'`, id, d.Provider, d.ExternalID, d.PaymentLinkURL); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE invoices SET status = 'sent', sent_at = now(), provider = nullif($2, ''), external_id = nullif($3, ''),
+				payment_link_url = $4, jinius_status = nullif($5, ''), jinius_error = nullif($6, ''), jinius_synced_at = now()
+			WHERE id = $1 AND status = 'draft'`, id, d.Provider, d.ExternalID, d.PaymentLinkURL, jiniusStatus, jiniusErr); err != nil {
 			return err
 		}
 		var err error
 		if msgID, err = a.queueMessage(ctx, tx, msgSpec{Kind: "invoice", Mode: "automated", InvoiceID: id, Dedupe: "invoice:" + id + ":sent", CreatedBy: u.ID}); err != nil {
 			return err
 		}
-		a.audit(ctx, tx, u.ID, "invoice.sent", "invoice", id, map[string]any{"provider": d.Provider, "external_id": d.ExternalID})
+		a.audit(ctx, tx, u.ID, "invoice.sent", "invoice", id, map[string]any{"provider": d.Provider, "external_id": d.ExternalID, "jinius_status": jiniusStatus})
 		return nil
 	})
 	if err != nil {
@@ -268,6 +323,13 @@ func (a *App) sendInvoice(ctx context.Context, u User, id string) (SentInvoice, 
 	}
 	out.Invoice, err = a.getInvoice(ctx, a.DB, id)
 	return out, err
+}
+
+// noteJiniusError keeps the last delivery problem on the invoice, for the Invoices page.
+func (a *App) noteJiniusError(ctx context.Context, id, msg string) {
+	if _, err := a.DB.ExecContext(ctx, `UPDATE invoices SET jinius_error = $2, jinius_synced_at = now() WHERE id = $1`, id, msg); err != nil {
+		a.Log.Warn("note Jinius error", "err", err)
+	}
 }
 
 func (a *App) CancelInvoice(ctx context.Context, u User, id string) (Invoice, error) {

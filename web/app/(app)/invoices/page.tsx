@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { acceptPayment, applyReminders, cancelInvoice, declinePayment, openCampaign } from "@/app/(app)/actions";
+import { acceptPayment, applyReminders, cancelInvoice, declinePayment, openCampaign, syncJinius } from "@/app/(app)/actions";
+import { JiniusBadge } from "@/components/invoice/JiniusBadge";
 import { CampaignChat } from "@/components/chat/CampaignChat";
 import { CsvImportDrop } from "@/components/CsvImportDrop";
 import { apiErrorView } from "@/components/ErrorPanel";
@@ -108,6 +109,15 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
         title="Invoices"
         actions={
           <div className="flex flex-wrap gap-3">
+            <Button asChild variant="primary">
+              <Link href="/invoices/new">New invoice</Link>
+            </Button>
+            <form action={syncJinius}>
+              <input type="hidden" name="returnTo" value={returnTo} />
+              <Button type="submit" title="Send invoices that weren't sent yet and bring back their Jinius status. Runs by itself every 15 minutes.">
+                Sync with Jinius
+              </Button>
+            </form>
             {owner ? (
               <Button asChild>
                 <Link href="/account#google-sheets">Import from Google Sheets</Link>
@@ -207,7 +217,15 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                       ) : null}
                     </Td>
                   ) : null}
-                  <Th scope="row" className="whitespace-nowrap text-left font-medium normal-case tracking-normal text-foreground">{i.number}</Th>
+                  <Th scope="row" className="whitespace-nowrap text-left font-medium normal-case tracking-normal text-foreground">
+                    {i.direction === "receivable" ? (
+                      <Link href={`/invoices/${i.id}`} className="underline-offset-4 hover:underline" title="Open the invoice form">
+                        {i.number}
+                      </Link>
+                    ) : (
+                      i.number
+                    )}
+                  </Th>
                   <Td>
                     <span className="block max-w-56 truncate" title={i.counterparty_name}>{i.counterparty_name}</span>
                   </Td>
@@ -217,6 +235,7 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                   <Td>
                     <div className="flex flex-wrap gap-1">
                       <StatusBadge status={i.display_status} compact />
+                      <JiniusBadge invoice={i} />
                       {declared.has(i.id) ? (
                         <Badge tone="warning" title="The client says they paid. The invoice stays unpaid until you confirm it.">
                           Payment declared
@@ -267,6 +286,13 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                             <Button type="submit" size="sm">Decline</Button>
                           </form>
                         </>
+                      ) : null}
+                      {i.direction === "receivable" ? (
+                        <Button asChild size="sm">
+                          <a href={`/export/invoice-pdf/${i.id}`} target="_blank" rel="noopener" title="The invoice as PDF, as attached to its emails">
+                            PDF
+                          </a>
+                        </Button>
                       ) : null}
                       {i.direction === "receivable" && OPEN.includes(i.display_status) ? (
                         <form action={openCampaign}>

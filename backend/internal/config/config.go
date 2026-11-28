@@ -46,7 +46,16 @@ type Config struct {
 
 	JiniusBaseURL       string // JINIUS_BASE_URL: the integration environment, default https://api.integration.platform.cy
 	JiniusProductionURL string // JINIUS_PRODUCTION_URL: the production API address. Not published in the integration guide, so empty means production cannot be chosen
-	TokenKey            string // KERDOS_TOKEN_KEY: 32 random bytes in base64, encrypts stored Google tokens and Jinius client secrets. Empty: no Sheets export and no Jinius connection
+	// The company's own Jinius account, for issuing e-invoices (Kerdos → Jinius). With both set the
+	// real Jinius is used unless KERDOS_JINIUS=mock.
+	JiniusMode         string        // KERDOS_JINIUS: real or mock; empty means real when the client id and secret are set
+	JiniusClientID     string        // JINIUS_CLIENT_ID (Jinius → Settings → Developer)
+	JiniusClientSecret string        // JINIUS_CLIENT_SECRET
+	JiniusIssuerVAT    string        // JINIUS_ISSUER_VAT: only if Jinius doesn't say who the account belongs to
+	JiniusIssuerTIC    string        // JINIUS_ISSUER_TIC
+	JiniusIssuerReg    string        // JINIUS_ISSUER_REG
+	JiniusSyncInterval time.Duration // KERDOS_JINIUS_SYNC_INTERVAL: push unsent invoices and pull statuses, default 15m
+	TokenKey           string        // KERDOS_TOKEN_KEY: 32 random bytes in base64, encrypts stored Google tokens and Jinius client secrets. Empty: no Sheets export and no Jinius connection
 }
 
 func Load() Config {
@@ -85,6 +94,13 @@ func Load() Config {
 
 		JiniusBaseURL:       get("JINIUS_BASE_URL", ""),
 		JiniusProductionURL: get("JINIUS_PRODUCTION_URL", ""),
+		JiniusMode:          strings.ToLower(get("KERDOS_JINIUS", "")),
+		JiniusClientID:      strings.TrimSpace(get("JINIUS_CLIENT_ID", "")),
+		JiniusClientSecret:  strings.TrimSpace(get("JINIUS_CLIENT_SECRET", "")),
+		JiniusIssuerVAT:     strings.TrimSpace(get("JINIUS_ISSUER_VAT", "")),
+		JiniusIssuerTIC:     strings.TrimSpace(get("JINIUS_ISSUER_TIC", "")),
+		JiniusIssuerReg:     strings.TrimSpace(get("JINIUS_ISSUER_REG", "")),
+		JiniusSyncInterval:  duration("KERDOS_JINIUS_SYNC_INTERVAL", 15*time.Minute),
 		TokenKey:            get("KERDOS_TOKEN_KEY", ""),
 	}
 }

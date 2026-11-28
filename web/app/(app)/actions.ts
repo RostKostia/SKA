@@ -416,3 +416,64 @@ export async function applyCsv(content: string, previewToken: string): Promise<C
   if (out.ok) revalidatePath("/", "layout");
   return out;
 }
+
+// ----------------------------------------------------------------------------- e-invoicing
+
+// Pushes invoices that weren't sent yet to Jinius and pulls back their status (the worker also
+// does this every 15 minutes).
+export async function syncJinius(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().syncJinius();
+    const where = res.provider === "jinius" ? "Jinius" : "the Jinius mock";
+    const parts = [`Synced with ${where}`, `${res.sent} sent`, `${res.updated} updated`];
+    if (res.errors.length) return { error: `${parts.join(", ")}. Problems: ${res.errors.join("; ")}` };
+    return `${parts.join(", ")}.`;
+  });
+}
+
+// A client's VAT number, TIC, registration number and address, checked on Jinius.
+export async function saveCounterpartyTax(data: FormData) {
+  await run(data, async () => {
+    const t = await getApi().saveCounterpartyTax(text(data, "counterparty_id"), {
+      vat_number: text(data, "vat_number"),
+      tax_id: text(data, "tax_id"),
+      reg_number: text(data, "reg_number"),
+      address: text(data, "address"),
+      city: text(data, "city"),
+      postcode: text(data, "postcode"),
+      country_code: text(data, "country_code"),
+    });
+    const note = t.note ? ` ${t.note}` : "";
+    return t.on_jinius === false ? { error: `Saved ${t.name}'s tax details.${note}` } : `Saved ${t.name}'s tax details.${note}`;
+  });
+}
+
+// The "New invoice" form: lines come as JSON from the composer. The invoice is issued on Jinius
+// and emailed at once; then its page shows it.
+export async function createInvoice(data: FormData) {
+  const returnTo = safePath(data.get("returnTo"));
+  let notice = "";
+  let id = "";
+  try {
+    const sent = await getApi().createInvoice({
+      counterparty_id: text(data, "counterparty_id"),
+      lines: JSON.parse(text(data, "lines") || "[]"),
+      exemption_reason: text(data, "exemption_reason") || undefined,
+    });
+    id = sent.id;
+    const where =
+      sent.jinius_status === "email_only"
+        ? "by email only (the client isn't on Jinius yet)"
+        : sent.jinius_status
+          ? `on Jinius (${sent.jinius_status}) and by email`
+          : "by email";
+    const mail = sent.email && sent.email.status !== "sent" ? ` The email ${sent.email.status}: ${sent.email.error ?? ""}` : "";
+    notice = `Invoice ${sent.number} sent ${where}.${mail}`;
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    redirect(flash(returnTo, { error: error.message }));
+  }
+  revalidatePath("/", "layout");
+  redirect(flash(`/invoices/${id}`, { notice }));
+}

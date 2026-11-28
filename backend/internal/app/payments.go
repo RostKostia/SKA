@@ -183,6 +183,17 @@ func (a *App) Pay(ctx context.Context, token string) (PublicInvoice, error) {
 	if processing {
 		return PublicInvoice{}, conflict("payment_processing", "a payment for this invoice is already being processed")
 	}
+	if a.Deliverer.Name() == "jinius" {
+		// With the real Jinius the client pays the e-invoice inside Jinius (OneBank), as its
+		// recipient; Kerdos, the issuer, can't pay it on their behalf.
+		var iban string
+		_ = a.DB.QueryRowContext(ctx, `SELECT coalesce(iban, '') FROM company`).Scan(&iban)
+		msg := "Pay this invoice in Jinius, where it is waiting in your inbox"
+		if iban != "" {
+			msg += ", or by bank transfer to " + iban + " quoting " + inv.Number
+		}
+		return PublicInvoice{}, conflict("pay_in_jinius", msg+".")
+	}
 	if external == "" {
 		external = id
 	}
@@ -436,6 +447,16 @@ func (a *App) SyncJiniusInvoices(ctx context.Context) (int, error) {
 		status, err := a.Deliverer.InvoiceStatus(ctx, o.external)
 		if err != nil {
 			return changed, err
+		}
+		// Keep Jinius's own status on the invoice (WaitingApproval, Approved, Rejected…); the mock's
+		// made-up status isn't shown.
+		if a.Deliverer.Name() != "jinius" {
+		} else if res, err := a.DB.ExecContext(ctx, `UPDATE invoices SET jinius_status = $2, jinius_synced_at = now(),
+				jinius_error = CASE WHEN $2 = 'Rejected' THEN 'The client rejected the e-invoice on Jinius' ELSE jinius_error END
+			WHERE id = $1 AND jinius_status IS DISTINCT FROM $2`, o.id, status); err != nil {
+			return changed, err
+		} else if n, _ := res.RowsAffected(); n > 0 && status == jinius.StatusRejected {
+			changed++
 		}
 		switch status {
 		case jinius.StatusPaid:
