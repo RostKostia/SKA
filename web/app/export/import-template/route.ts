@@ -7,8 +7,8 @@ const error = (status: number, code: string, message: string) => Response.json({
 // An empty import file (just the column names) for the CSV drop zone, from the backend.
 export async function GET(request: NextRequest) {
   const kind = request.nextUrl.searchParams.get("kind") ?? "";
-  if (!["clients", "payments", "cashflows"].includes(kind)) {
-    return error(400, "bad_request", "kind must be clients, payments or cashflows.");
+  if (!["clients", "cashflows"].includes(kind)) {
+    return error(400, "bad_request", "kind must be clients or cashflows.");
   }
   try {
     const csv = await getApi().getCsvTemplate(kind);

@@ -35,7 +35,7 @@ type Props = {
   preview: StoredPreview | null;
 };
 
-// Export the books to Google Sheets and import clients, payments and cash flows (owner only).
+// Export the books to Google Sheets and import clients, suppliers and cash flows (owner only).
 export function SheetsCard({ style, sheets, imports, problem, preview }: Props) {
   return (
     <Card id="google-sheets" className="reveal scroll-mt-24" style={style} aria-labelledby="sheets-title">
@@ -52,7 +52,7 @@ export function SheetsCard({ style, sheets, imports, problem, preview }: Props) 
         ) : !sheets.connected ? (
           <>
             <p className="text-sm text-muted">
-              Connect Google Drive to export your books for your accountant, and to import clients, payments and cash flows. Kerdos can only
+              Connect Google Drive to export your books for your accountant, and to import clients, suppliers and cash flows. Kerdos can only
               see the spreadsheets it creates.
             </p>
             <form action={connectDrive}>
@@ -74,7 +74,7 @@ export function SheetsCard({ style, sheets, imports, problem, preview }: Props) 
                 Export
               </h3>
               <p className="text-sm text-muted">
-                Writes sales and purchases with VAT, VAT by quarter, payments, clients, bank, forecast and cash flows into one spreadsheet. Each
+                Writes sales and purchases with VAT, VAT by quarter, confirmed payments, clients, bank, forecast and cash flows into one spreadsheet. Each
                 export rewrites it; tabs you add yourself are kept.
               </p>
               <div className="flex flex-wrap items-center gap-3">
@@ -94,7 +94,7 @@ export function SheetsCard({ style, sheets, imports, problem, preview }: Props) 
                 Import
               </h3>
               <p className="text-sm text-muted">
-                Add clients and suppliers, payments received and planned cash flows from a spreadsheet. Preview first: nothing changes until you
+                Add clients and suppliers and planned cash flows from a spreadsheet. Payments aren&apos;t imported: an invoice is paid only when the client confirms it. Preview first: nothing changes until you
                 import, and nobody gets an email.
               </p>
               <div className="flex flex-wrap items-center gap-3">

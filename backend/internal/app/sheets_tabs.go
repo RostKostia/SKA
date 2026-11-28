@@ -158,6 +158,7 @@ func tabAbout(c company, u User, googleEmail string, at time.Time, loc *time.Loc
 		[]sheets.Cell{sheets.Text("Exported by"), sheets.Text(strings.TrimSpace(u.Name + " <" + u.Email + ">"))},
 		[]sheets.Cell{sheets.Text("Google account"), sheets.Text(googleEmail)},
 		[]sheets.Cell{sheets.Text("Sales, Purchases"), sheets.Text("One row per invoice line, with net, VAT and gross. Drafts and cancelled invoices are listed without amounts, so the numbering has no gaps.")},
+		[]sheets.Cell{sheets.Text("Payments"), sheets.Text("Only confirmed payments: through Jinius OneBank, marked paid in Jinius, or a client's \"I paid\" you accepted. Confirmed by says which.")},
 		[]sheets.Cell{sheets.Text("VAT by quarter"), sheets.Text("By invoice issue date, from sent and paid invoices. Drafts and cancelled invoices are left out.")},
 		[]sheets.Cell{sheets.Text("Forecast"), sheets.Text(forecastMethod)},
 		[]sheets.Cell{sheets.Text("Editing"), sheets.Text(sheets.LockNote)},
@@ -259,7 +260,7 @@ func tabPurchases(ctx context.Context, tx *sql.Tx, _ *time.Location) (sheets.Tab
 
 func tabPayments(ctx context.Context, tx *sql.Tx, _ *time.Location) (sheets.Tab, error) {
 	rows, err := collect(ctx, tx, `
-		SELECT p.received_on, i.number, i.direction, c.name, p.amount_cents, p.method, coalesce(p.external_id, ''),
+		SELECT p.received_on, i.number, i.direction, c.name, p.amount_cents, p.method, p.basis, coalesce(p.external_id, ''),
 		       coalesce(bt.boc_transaction_id, ''), i.currency
 		FROM payments p
 		JOIN invoices i ON i.id = p.invoice_id
@@ -268,9 +269,9 @@ func tabPayments(ctx context.Context, tx *sql.Tx, _ *time.Location) (sheets.Tab,
 		ORDER BY p.received_on, p.created_at`,
 		func(r *sql.Rows) ([]sheets.Cell, error) {
 			var on time.Time
-			var number, direction, party, method, ref, btx, currency string
+			var number, direction, party, method, basis, ref, btx, currency string
 			var amount int64
-			if err := r.Scan(&on, &number, &direction, &party, &amount, &method, &ref, &btx, &currency); err != nil {
+			if err := r.Scan(&on, &number, &direction, &party, &amount, &method, &basis, &ref, &btx, &currency); err != nil {
 				return nil, err
 			}
 			kind := "Sale (money in)"
@@ -278,11 +279,26 @@ func tabPayments(ctx context.Context, tx *sql.Tx, _ *time.Location) (sheets.Tab,
 				kind = "Purchase (money out)"
 			}
 			return []sheets.Cell{sheets.Date(on), sheets.Text(number), sheets.Text(kind), sheets.Text(party), sheets.Money(amount),
-				sheets.Text(words(method)), sheets.Text(ref), sheets.Text(btx), sheets.Text(currency)}, nil
+				sheets.Text(words(method)), sheets.Text(paymentBasis(basis)), sheets.Text(ref), sheets.Text(btx), sheets.Text(currency)}, nil
 		})
 	return sheets.Tab{Title: "Payments",
-		Headers: []string{"Date", "Invoice", "Type", "Client or supplier", "Amount", "Method", "Reference", "Bank transaction", "Currency"},
+		Headers: []string{"Date", "Invoice", "Type", "Client or supplier", "Amount", "Method", "Confirmed by", "Reference", "Bank transaction", "Currency"},
 		Rows:    rows}, err
+}
+
+// paymentBasis says, for the accountant, why a payment counts (payments.basis, migration 6).
+func paymentBasis(basis string) string {
+	switch basis {
+	case "jinius_onebank":
+		return "Jinius OneBank payment"
+	case "declared_and_accepted":
+		return "Client's \"I paid\", accepted"
+	case "jinius_sync":
+		return "Marked paid in Jinius"
+	case "demo_seed":
+		return "Sample data"
+	}
+	return words(basis)
 }
 
 // ---------------------------------------------------------------- Clients and suppliers

@@ -87,7 +87,7 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `POST /api/imports/sheets/preview` | **Owner only.** Checks every row, writes the outcome into the sheet's "Kerdos result" column and returns `{ready, preview_token, tabs, rows}`. Changes nothing in Kerdos |
 | `POST /api/imports/sheets/apply {preview_token}` | **Owner only.** Imports exactly what that preview showed, all or nothing. `409 import_changed` if the sheet or Kerdos changed since, `409 import_has_errors` while any row has an error |
 | `POST /api/imports/csv/preview {content}` · `POST /api/imports/csv/apply {content, preview_token}` | **Owner only.** The same import from a CSV file, without Google. The first row says what the file holds. Apply imports only if the content still gives the preview's plan |
-| `GET /api/imports/csv/template?kind=clients\|payments\|cashflows` | **Owner only.** An empty import file: just the column names |
+| `GET /api/imports/csv/template?kind=clients\|cashflows` | **Owner only.** An empty import file: just the column names |
 | `GET /api/dashboard` | Side panel: balance, forecast headline and points, who owes what, action plan |
 | `POST /api/invoices/{id}/campaign` | Open the invoice's reminder campaign, making it if there is none: `{campaign, created}`. One campaign per invoice, and each campaign has exactly one chat |
 | `GET /api/campaigns/{id}/chat` · `POST /api/campaigns/{id}/chat {text}` | That campaign's chat history; send a message. Chat history; send a message. Replies carry a `card` (`invoice`, `reminder`, `warning`, `offer`, `financed`, `paid`, `need_details`, `suggestions`) and the card's current `invoice` "Remind now" with no name reminds the campaign's own invoice. There is no route that lists every chat |
@@ -195,16 +195,16 @@ curl -X POST localhost:8080/api/exports/sheets                                  
 
 ## Import from Google Sheets
 
-Clients and suppliers, payments received and planned cash flows can be typed into a Google spreadsheet and imported. In the web app, it's in the Google Sheets card on the Account page.
+Clients and suppliers and planned cash flows can be typed into a Google spreadsheet and imported. In the web app, it's in the Google Sheets card on the Account page.
 
-1. `POST /api/imports/sheets/template` creates "Kerdos · <business> · import" in the owner's Drive. It uses the export's Google Drive connection (`drive.file` is enough, because Kerdos created the file). Its tabs are How to import, Clients & suppliers, Payments and Cash flows. Row 1 has the column names (hover them for what to type), dropdowns for the fixed choices, and a "Kerdos result" column.
+1. `POST /api/imports/sheets/template` creates "Kerdos · <business> · import" in the owner's Drive. It uses the export's Google Drive connection (`drive.file` is enough, because Kerdos created the file). Its tabs are How to import, Clients & suppliers and Cash flows. Row 1 has the column names (hover them for what to type), dropdowns for the fixed choices, and a "Kerdos result" column.
 2. `POST /api/imports/sheets/preview` reads every row and writes the outcome into its Kerdos result cell: Will add, Will update (and what), No change, Skipped (already in Kerdos) or Error (and why). Nothing changes in Kerdos.
 3. `POST /api/imports/sheets/apply {preview_token}` reads and checks the sheet again in one transaction. It imports only if the result is the same plan the preview showed and no row has an error, so a sheet edited after the preview, a double click or a second apply does nothing. The result cells then say Added or Updated, with the time.
 
 The rules:
 
 - **Clients and suppliers** are matched by name (case doesn't matter). Filled-in cells update an existing one; empty cells leave it as it is. Other names are added to the names the chat recognises.
-- **Payments** must belong to an invoice already in Kerdos that was sent, found by number (with the client or supplier's name when two invoices share a number). A payment can't be more than is still owed (rows for the same invoice count together), dated after today, or dated before the invoice. A payment that's already recorded (same invoice, date, amount and reference) is skipped. **Nothing is emailed:** the database marks a fully paid invoice paid and cancels its queued reminders, as for any payment.
+- **Payments are never imported:** an invoice is paid only when the client confirms it (through Jinius, or an "I paid" the owner accepts). New spreadsheets have no Payments tab. A Payments tab in an older spreadsheet, or a payments CSV, is still recognised, and every row in it is an error, so nothing is silently skipped. The export's Payments tab lists the confirmed payments and says how each was confirmed.
 - **Cash flows** need a label, in or out, an amount and a next date that isn't in the past. They're stored with `source = 'import'` and count in the forecast at once. The same cash flow twice is skipped.
 
 ### From a CSV file
