@@ -7,8 +7,9 @@ import { getApi } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import { flash, safePath } from "@/lib/flash";
 import { formatMoneyCompact } from "@/lib/format";
-import type { ImportResult } from "@/lib/api/types";
+import type { ImportResult, ReminderPreview } from "@/lib/api/types";
 import { previewNotice, toStoredPreview } from "@/lib/importPreview";
+import { ruleFromForm, settingsFromForm } from "@/lib/reminders";
 import { currentWebOrigin, endSession, IMPORT_PREVIEW_COOKIE, INVITE_LINK_COOKIE } from "@/lib/session";
 
 const text = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
@@ -38,23 +39,53 @@ async function run(data: FormData, work: () => Promise<Outcome>): Promise<never>
   redirect(url.pathname + url.search);
 }
 
-export async function sendChat(data: FormData) {
+// A message in one campaign's chat.
+export async function sendCampaignChat(data: FormData) {
   await run(data, async () => {
-    await getApi().sendChat(text(data, "text"));
+    await getApi().sendCampaignChat(text(data, "campaignId"), text(data, "text"));
   });
 }
 
-export async function remindInvoice(data: FormData) {
-  await run(data, async () => {
-    const message = await getApi().remindInvoice(text(data, "id"));
-    return `Reminder sent to ${message.recipient}${message.invoice_number ? ` for ${message.invoice_number}` : ""}.`;
-  });
+// The Remind button: open the invoice's campaign (making it if there is none) and show its chat, in the
+// side panel on the invoices page or on the campaign's own page anywhere else.
+export async function openCampaign(data: FormData) {
+  const returnTo = safePath(data.get("returnTo"));
+  let id: string;
+  try {
+    id = (await getApi().openCampaign(text(data, "id"))).campaign.id;
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    redirect(flash(returnTo, { error: error.message }));
+  }
+  const back = new URL(returnTo, "http://local");
+  if (back.pathname === "/invoices") {
+    back.searchParams.set("chat", id);
+    redirect(back.pathname + back.search);
+  }
+  redirect(`/campaigns/${encodeURIComponent(id)}/chat`);
 }
 
 export async function cancelInvoice(data: FormData) {
   await run(data, async () => {
     const invoice = await getApi().cancelInvoice(text(data, "id"));
     return `Cancelled ${invoice.number}.`;
+  });
+}
+
+// The issuer's answer to a payment a client says they made. Accepting is the only way a declared
+// payment pays an invoice; declining leaves it unpaid.
+export async function acceptPayment(data: FormData) {
+  await run(data, async () => {
+    const declaration = await getApi().decidePaymentDeclaration(text(data, "id"), "accept");
+    return `Confirmed the payment for ${declaration.invoice_number}. The invoice is paid.`;
+  });
+}
+
+export async function declinePayment(data: FormData) {
+  await run(data, async () => {
+    const declaration = await getApi().decidePaymentDeclaration(text(data, "id"), "decline");
+    return `Declined the payment for ${declaration.invoice_number}. The invoice stays unpaid.`;
   });
 }
 
@@ -94,6 +125,120 @@ export async function signOutEverywhere() {
   }
   await endSession();
   redirect(flash("/login", { notice: "You're signed out on every device." }));
+}
+
+// ---------------------------------------------------------------- reminders
+
+const field = (data: FormData) => (name: string) => String(data.get(name) ?? "");
+
+export async function saveMyReminders(data: FormData) {
+  await run(data, async () => {
+    const parsed = settingsFromForm(field(data));
+    if ("error" in parsed) throw new ApiError(400, "bad_schedule", parsed.error);
+    await getApi().saveMyReminders(parsed.settings);
+    return "Saved your reminder schedule.";
+  });
+}
+
+export async function saveTemplate(data: FormData) {
+  await run(data, async () => {
+    await getApi().saveReminderTemplate({ kind: text(data, "kind"), tone: text(data, "tone"), subject: text(data, "subject"), body: text(data, "body") });
+    return "Saved.";
+  });
+}
+
+export async function resetTemplate(data: FormData) {
+  await run(data, async () => {
+    await getApi().resetReminderTemplate(text(data, "kind"), text(data, "tone"));
+    return "Back to the standard wording.";
+  });
+}
+
+// For the editor's live preview and its "send test to me": called from the browser, so they answer
+// with a result instead of redirecting.
+export async function previewReminder(subject: string, body: string): Promise<ReminderPreview | { error: string }> {
+  try {
+    return await getApi().previewReminder(subject, body);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { error: error.message };
+  }
+}
+
+export async function sendTestReminder(subject: string, body: string): Promise<{ sent: true } | { error: string }> {
+  try {
+    await getApi().sendTestReminder(subject, body);
+    return { sent: true };
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { error: error.message };
+  }
+}
+
+export async function saveInvoiceReminder(data: FormData) {
+  await run(data, async () => {
+    const parsed = ruleFromForm(field(data));
+    if ("error" in parsed) throw new ApiError(400, "bad_schedule", parsed.error);
+    await getApi().saveInvoiceReminder(text(data, "id"), parsed.rule);
+    return "Saved the reminders for this invoice.";
+  });
+}
+
+export async function resetInvoiceReminder(data: FormData) {
+  await run(data, async () => {
+    await getApi().resetInvoiceReminder(text(data, "id"));
+    return "This invoice follows your reminder settings again.";
+  });
+}
+
+export async function applyReminders(data: FormData) {
+  await run(data, async () => {
+    const ids = data.getAll("ids").map(String);
+    if (ids.length === 0) throw new ApiError(400, "bad_selection", "Select at least one invoice first.");
+    const parsed = ruleFromForm(field(data));
+    if ("error" in parsed) throw new ApiError(400, "bad_schedule", parsed.error);
+    const updated = await getApi().applyReminderRule(ids, parsed.rule);
+    return `Updated the reminders of ${updated} ${updated === 1 ? "invoice" : "invoices"}.`;
+  });
+}
+
+// Jinius has no user login: connecting an account means a client id and secret, checked with a token
+// request on the server. The secret is sent once and never comes back.
+export async function connectJinius(data: FormData) {
+  await run(data, async () => {
+    await getApi().connectJinius({
+      environment: text(data, "environment"),
+      client_id: text(data, "client_id"),
+      client_secret: String(data.get("client_secret") ?? ""),
+    });
+    return "Connected to Jinius. Your credentials work.";
+  });
+}
+
+export async function disconnectJinius(data: FormData) {
+  await run(data, async () => {
+    await getApi().disconnectJinius();
+    return "Disconnected from Jinius. Your stored credentials were deleted.";
+  });
+}
+
+// The opt-out page: the client's own choice, so it needs no sign-in.
+export async function optOutOfReminders(data: FormData) {
+  await run(data, async () => {
+    await getApi().optOut(text(data, "token"));
+    return "Done. You will not get these reminders any more.";
+  });
+}
+
+// Saves the signed-in user's theme. The browser keeps its own copy, so a failure here only means
+// the choice does not follow them to another browser.
+export async function saveTheme(theme: string): Promise<void> {
+  if (theme !== "light" && theme !== "dark" && theme !== "system") return;
+  try {
+    await getApi().setTheme(theme);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+  }
 }
 
 // ---------------------------------------------------------------- the account page

@@ -1,25 +1,31 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { cancelInvoice, remindInvoice } from "@/app/(app)/actions";
+import { acceptPayment, applyReminders, cancelInvoice, declinePayment, openCampaign } from "@/app/(app)/actions";
+import { CampaignChat } from "@/components/chat/CampaignChat";
 import { CsvImportDrop } from "@/components/CsvImportDrop";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
-import { StatusBadge } from "@/components/ui/Badge";
+import { ReminderEditor } from "@/components/reminders/ReminderEditor";
+import { ReminderFields } from "@/components/reminders/ReminderFields";
+import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/Table";
 import { getApi } from "@/lib/api";
-import type { Direction, DisplayStatus, Invoice } from "@/lib/api/types";
+import type { Direction, DisplayStatus, Invoice, PaymentDeclaration, PaymentSuggestion, ReminderRow } from "@/lib/api/types";
 import { formatDate, formatMoney } from "@/lib/format";
 import { fold } from "@/lib/search";
 import { statusMeta } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Invoices · Kerdos" };
+
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -56,16 +62,31 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   const desc = one(params.order) === "desc";
   const needle = fold(one(params.q).trim());
 
-  let invoices;
+  let invoices: Invoice[];
   let owner = false;
+  let declarations: PaymentDeclaration[] = [];
+  let suggestions: PaymentSuggestion[] = [];
+  let schedule: ReminderRow[] = [];
   try {
     const api = getApi();
-    const [list, me] = await Promise.all([api.listInvoices({ direction, status }), api.getMe().catch(() => null)]);
-    invoices = list;
+    const receivable = direction === "receivable";
+    let me;
+    [invoices, me, declarations, suggestions, schedule] = await Promise.all([
+      api.listInvoices({ direction, status }),
+      api.getMe().catch(() => null),
+      receivable ? api.listPaymentDeclarations() : Promise.resolve([]),
+      receivable ? api.listPaymentSuggestions() : Promise.resolve([]),
+      receivable ? api.getReminderSchedule() : Promise.resolve([]),
+    ]);
     owner = me?.role === "admin"; // Google Sheets import is for the owner only
   } catch (error) {
     return apiErrorView(error);
   }
+  // A declaration is a client's word; a bank match is a hint. Neither pays the invoice.
+  const declared = new Map(declarations.map((d) => [d.invoice_id, d]));
+  const bankMatch = new Set(suggestions.map((s) => s.invoice_id));
+  const reminders = new Map(schedule.map((r) => [r.invoice_id, r]));
+  const showReminders = direction === "receivable";
   const key = SORTS[sort].key;
   const shown = invoices
     .filter((i) => !needle || fold(`${i.counterparty_name} ${i.number} ${i.description}`).includes(needle))
@@ -78,6 +99,8 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   for (const name of ["q", "status", "sort", "order"]) if (one(params[name])) keep.set(name, one(params[name]));
   const here = (dir: Direction) => `/invoices?${new URLSearchParams({ direction: dir, ...Object.fromEntries(keep) })}`;
   const returnTo = here(direction);
+  // The side panel shows one campaign's chat while ?chat= names it.
+  const chatId = /^[0-9a-f-]{36}$/i.test(one(params.chat)) ? one(params.chat) : "";
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -157,18 +180,33 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
           <Table caption={direction === "receivable" ? "Receivable invoices" : "Payable invoices"}>
             <THead>
               <Tr>
+                {showReminders ? <Th><span className="sr-only">Select</span></Th> : null}
                 <Th>Number</Th>
                 <Th>{direction === "receivable" ? "Client" : "Supplier"}</Th>
                 <Th className="text-right">Amount</Th>
                 <Th>Issued</Th>
                 <Th>Due</Th>
                 <Th>Status</Th>
+                {showReminders ? (
+                  <>
+                    <Th>Reminder text</Th>
+                    <Th>Frequency</Th>
+                    <Th>Next reminder</Th>
+                  </>
+                ) : null}
                 <Th><span className="sr-only">Actions</span></Th>
               </Tr>
             </THead>
             <TBody>
               {shown.map((i) => (
                 <Tr key={i.id}>
+                  {showReminders ? (
+                    <Td>
+                      {reminders.has(i.id) ? (
+                        <input type="checkbox" name="ids" value={i.id} form="bulk-reminders" aria-label={`Select ${i.number}`} className="size-4 accent-[var(--accent)]" />
+                      ) : null}
+                    </Td>
+                  ) : null}
                   <Th scope="row" className="whitespace-nowrap text-left font-medium normal-case tracking-normal text-foreground">{i.number}</Th>
                   <Td>
                     <span className="block max-w-56 truncate" title={i.counterparty_name}>{i.counterparty_name}</span>
@@ -176,14 +214,65 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                   <Td className="whitespace-nowrap text-right">{formatMoney(i.amount_cents, i.currency)}</Td>
                   <Td className="whitespace-nowrap">{formatDate(i.issue_date)}</Td>
                   <Td className="whitespace-nowrap">{formatDate(i.due_date)}</Td>
-                  <Td><StatusBadge status={i.display_status} compact /></Td>
+                  <Td>
+                    <div className="flex flex-wrap gap-1">
+                      <StatusBadge status={i.display_status} compact />
+                      {declared.has(i.id) ? (
+                        <Badge tone="warning" title="The client says they paid. The invoice stays unpaid until you confirm it.">
+                          Payment declared
+                        </Badge>
+                      ) : null}
+                      {bankMatch.has(i.id) ? (
+                        <Badge tone="info" title="A bank payment may match this invoice. It becomes paid only when the client pays through Jinius or confirms their payment.">
+                          Bank match
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </Td>
+                  {showReminders ? (
+                    <>
+                      <Td>{reminders.has(i.id) ? <Badge tone={reminders.get(i.id)!.custom_text ? "info" : "neutral"}>{reminders.get(i.id)!.custom_text ? "Custom" : "Standard"}</Badge> : null}</Td>
+                      <Td>
+                        {reminders.has(i.id) ? (
+                          <span className="grid max-w-60 gap-0.5 text-sm">
+                            <span>{reminders.get(i.id)!.summary}</span>
+                            <span className="text-xs text-muted">
+                              {{ invoice: "Set for this invoice", you: "From your settings", company: "Company default" }[reminders.get(i.id)!.source]}
+                            </span>
+                          </span>
+                        ) : null}
+                      </Td>
+                      <Td className="whitespace-nowrap text-sm">
+                        {reminders.has(i.id)
+                          ? reminders.get(i.id)!.next_date
+                            ? formatDate(reminders.get(i.id)!.next_date!)
+                            : <span className="text-muted">{reminders.get(i.id)!.stopped}</span>
+                          : null}
+                      </Td>
+                    </>
+                  ) : null}
                   <Td className="whitespace-nowrap text-right">
                     <div className="flex justify-end gap-2">
+                      {reminders.has(i.id) ? <ReminderEditor row={reminders.get(i.id)!} number={i.number} returnTo={returnTo} /> : null}
+                      {declared.has(i.id) ? (
+                        <>
+                          <form action={acceptPayment}>
+                            <input type="hidden" name="id" value={declared.get(i.id)!.id} />
+                            <input type="hidden" name="returnTo" value={returnTo} />
+                            <Button type="submit" size="sm" variant="primary">Confirm payment</Button>
+                          </form>
+                          <form action={declinePayment}>
+                            <input type="hidden" name="id" value={declared.get(i.id)!.id} />
+                            <input type="hidden" name="returnTo" value={returnTo} />
+                            <Button type="submit" size="sm">Decline</Button>
+                          </form>
+                        </>
+                      ) : null}
                       {i.direction === "receivable" && OPEN.includes(i.display_status) ? (
-                        <form action={remindInvoice}>
+                        <form action={openCampaign}>
                           <input type="hidden" name="id" value={i.id} />
                           <input type="hidden" name="returnTo" value={returnTo} />
-                          <Button type="submit" size="sm">Remind now</Button>
+                          <Button type="submit" size="sm">Remind</Button>
                         </form>
                       ) : null}
                       {i.status === "sent" && !i.is_financed && i.outstanding_cents > 0 ? (
@@ -201,6 +290,39 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
           </Table>
         </div>
       )}
+
+      {showReminders && schedule.length > 0 ? (
+        <form id="bulk-reminders" action={applyReminders} className="reveal grid gap-4 rounded-lg border border-border bg-surface p-5" style={{ "--i": 4 } as React.CSSProperties}>
+          <div className="grid gap-1">
+            <h2 className="text-base font-semibold">Apply to selected rows</h2>
+            <p className="text-sm text-muted">Tick invoices in the table, set what should change and leave the rest blank to keep following your settings.</p>
+          </div>
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <ReminderFields />
+          <div>
+            <Button type="submit">Apply to selected rows</Button>
+          </div>
+        </form>
+      ) : null}
+
+      {chatId ? (
+        <>
+          <Link href={returnTo} aria-label="Close the chat" className="fixed inset-0 z-40 bg-black/50" />
+          <aside aria-label="Reminder chat" className="fixed inset-y-0 right-0 z-50 flex w-[min(34rem,100vw)] flex-col border-l border-border bg-surface shadow-xl">
+            <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <h2 className="text-base font-semibold">Reminder chat</h2>
+              <Button asChild size="sm">
+                <Link href={returnTo}>Close</Link>
+              </Button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <Suspense fallback={<PageFallback />}>
+                <CampaignChat campaignId={chatId} returnTo={`${returnTo}&chat=${encodeURIComponent(chatId)}`} />
+              </Suspense>
+            </div>
+          </aside>
+        </>
+      ) : null}
     </div>
   );
 }

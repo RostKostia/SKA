@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/RostKostia/SKA/backend/internal/ai"
@@ -27,7 +28,7 @@ type App struct {
 	DB        *sql.DB
 	Log       *slog.Logger
 	Parser    ai.Parser
-	Deliverer jinius.Deliverer
+	Deliverer jinius.Client
 	Mailer    mail.Mailer
 	BoC       *boc.Client    // nil when KERDOS_BANK=mock
 	Google    *google.Client // nil when GOOGLE_CLIENT_ID is unset: no "Continue with Google"
@@ -40,6 +41,15 @@ type App struct {
 	Demo          bool   // enables skip time and reset
 	SeedFile      string
 	FeeBP         int64 // sample fee on simulated financing offers, in basis points
+	// Clock is the time automatic reminders are held against their owner's quiet hours. The server
+	// sets it; when nil (in tests) reminders are never held back.
+	Clock func() time.Time
+
+	// Jinius: where its integration and production APIs are. A user's stored client secret is
+	// encrypted with TokenBox; without it nobody can connect a Jinius account.
+	JiniusURL           string // empty means the integration environment
+	JiniusProductionURL string // empty means production cannot be chosen
+	jiniusTokens        sync.Map // user id -> *tokenEntry, so a connected user never re-enters credentials
 
 	kick chan struct{}
 }

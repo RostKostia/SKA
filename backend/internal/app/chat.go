@@ -25,24 +25,39 @@ type ChatMessage struct {
 	CreatedAt time.Time       `json:"created_at"`
 }
 
+// addChat writes a message into a campaign's chat: the one being handled (see CampaignChat) or, for a
+// note about an invoice, that invoice's campaign. With neither there is no chat to read it in, so it
+// is only returned, not stored.
 func (a *App) addChat(ctx context.Context, q querier, userID, role, text, intent string, parsed, card any) (ChatMessage, error) {
 	m := ChatMessage{Role: role, Text: text, Intent: intent}
-	err := q.QueryRowContext(ctx, `INSERT INTO chat_messages (user_id, role, text, intent, parsed, card)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb) RETURNING id::text, created_at`,
-		nullable(userID), role, text, nullable(intent), jsonArg(parsed), jsonArg(card)).Scan(&m.ID, &m.CreatedAt)
 	if card != nil {
 		m.Card, _ = json.Marshal(card)
 	}
+	campaign, _ := campaignFrom(ctx)
+	if campaign == "" && len(m.Card) > 0 {
+		var c struct {
+			InvoiceID string `json:"invoice_id"`
+		}
+		if json.Unmarshal(m.Card, &c) == nil && ValidID(c.InvoiceID) {
+			_ = q.QueryRowContext(ctx, `SELECT id::text FROM campaigns WHERE invoice_id = $1`, c.InvoiceID).Scan(&campaign)
+		}
+	}
+	if campaign == "" {
+		return m, nil
+	}
+	err := q.QueryRowContext(ctx, `INSERT INTO chat_messages (user_id, role, text, intent, parsed, card, campaign_id)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7) RETURNING id::text, created_at`,
+		nullable(userID), role, text, nullable(intent), jsonArg(parsed), jsonArg(card), campaign).Scan(&m.ID, &m.CreatedAt)
 	return m, err
 }
 
-// ListChat returns the last limit messages, oldest first, with each card's invoice resolved.
-func (a *App) ListChat(ctx context.Context, limit int) ([]ChatMessage, error) {
+// listChat returns the last limit messages of one campaign's chat, oldest first, with each card's invoice resolved.
+func (a *App) listChat(ctx context.Context, campaignID string, limit int) ([]ChatMessage, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	rows, err := a.DB.QueryContext(ctx, `SELECT id::text, role, text, coalesce(intent, ''), coalesce(card::text, ''), created_at FROM (
-		SELECT * FROM chat_messages ORDER BY created_at DESC, id DESC LIMIT $1) m ORDER BY created_at, id`, limit)
+		SELECT * FROM chat_messages WHERE campaign_id = $2 ORDER BY created_at DESC, id DESC LIMIT $1) m ORDER BY created_at, id`, limit, campaignID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,8 +108,10 @@ type pendingCard struct {
 }
 
 func (a *App) pending(ctx context.Context) *pendingCard {
+	campaign, _ := campaignFrom(ctx)
 	var card sql.NullString
-	err := a.DB.QueryRowContext(ctx, `SELECT card::text FROM chat_messages WHERE role = 'assistant' ORDER BY created_at DESC, id DESC LIMIT 1`).Scan(&card)
+	err := a.DB.QueryRowContext(ctx, `SELECT card::text FROM chat_messages WHERE role = 'assistant' AND campaign_id = $1
+		ORDER BY created_at DESC, id DESC LIMIT 1`, nullable(campaign)).Scan(&card)
 	if err != nil || !card.Valid {
 		return nil
 	}
@@ -274,7 +291,9 @@ func (a *App) chatSend(ctx context.Context, u User, cpID string, d *parse.Draft,
 
 func (a *App) chatRemind(ctx context.Context, u User, res parse.Result, reply replyFunc) error {
 	var targets []string
-	if res.All {
+	if _, invoice := campaignFrom(ctx); invoice != "" && !res.All && implicitInvoice(res.Client) {
+		targets = []string{invoice} // "Remind now" in a campaign's chat means its own invoice
+	} else if res.All {
 		ds, err := a.Debtors(ctx)
 		if err != nil {
 			return err

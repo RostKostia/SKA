@@ -82,12 +82,24 @@ describe("createHttpApi (Go backend routes)", () => {
     expect(calls[0].url).toBe("http://go:8080/api/invoices");
   });
 
-  it("posts a chat message as JSON and unwraps the messages", async () => {
+  it("opens an invoice's reminder campaign", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ campaign: { id: "c1", invoice_id: "i 1" }, created: true }));
+    expect(await api(fetchImpl).openCampaign("i 1")).toMatchObject({ campaign: { id: "c1" }, created: true });
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/invoices/i%201/campaign", method: "POST" });
+  });
+
+  it("reads a campaign's own chat", async () => {
     const { calls, fetchImpl } = fakeFetch(() => json({ messages: [{ id: "m1" }] }));
-    expect(await api(fetchImpl).sendChat("Invoice Kostas €120")).toEqual([{ id: "m1" }]);
-    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/chat", method: "POST" });
+    expect(await api(fetchImpl).listCampaignChat("c1")).toEqual([{ id: "m1" }]);
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/campaigns/c1/chat", method: "GET" });
+  });
+
+  it("posts a chat message to one campaign as JSON and unwraps the messages", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ messages: [{ id: "m1" }] }));
+    expect(await api(fetchImpl).sendCampaignChat("c1", "Remind now")).toEqual([{ id: "m1" }]);
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/campaigns/c1/chat", method: "POST" });
     expect(calls[0].headers.get("content-type")).toBe("application/json");
-    expect(JSON.parse(calls[0].body!)).toEqual({ text: "Invoice Kostas €120" });
+    expect(JSON.parse(calls[0].body!)).toEqual({ text: "Remind now" });
   });
 
   it("encodes ids in paths", async () => {
@@ -149,5 +161,87 @@ describe("createHttpApi (accounts)", () => {
   it("reports a signed-out 401 with the backend's code", async () => {
     const { fetchImpl } = fakeFetch(() => json({ error: { code: "signed_out", message: "Sign in to continue." } }, 401));
     await expect(api(fetchImpl).getTeam()).rejects.toMatchObject({ status: 401, code: "signed_out" });
+  });
+
+  it("lists the payments declared by clients that wait for an answer", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ declarations: [{ id: "d1", invoice_id: "inv_1" }] }));
+    expect(await api(fetchImpl).listPaymentDeclarations()).toEqual([{ id: "d1", invoice_id: "inv_1" }]);
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/payment-declarations", method: "GET" });
+  });
+
+  it("answers a declared payment with accept or decline, never with a direct paid", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ id: "d1", status: "accepted" }));
+    await api(fetchImpl).decidePaymentDeclaration("d1", "accept");
+    await api(fetchImpl).decidePaymentDeclaration("d1", "decline");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "POST http://go:8080/api/payment-declarations/d1/accept",
+      "POST http://go:8080/api/payment-declarations/d1/decline",
+    ]);
+  });
+
+  it("reads and saves the user's own reminder settings", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ settings: { every_days: 3 }, templates: [], placeholders: ["amount"] }));
+    expect(await api(fetchImpl).getMyReminders()).toMatchObject({ placeholders: ["amount"] });
+    await api(fetchImpl).saveMyReminders({ enabled: true, before_due_days: [7], on_due_date: true, first_after_due_days: 3, every_days: 3, max_reminders: 5, timezone: "Asia/Nicosia", quiet_from: "21:00", quiet_to: "08:00" });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["GET http://go:8080/api/reminders/mine", "PUT http://go:8080/api/reminders/mine"]);
+    expect(JSON.parse(calls[1].body!)).toMatchObject({ before_due_days: [7], timezone: "Asia/Nicosia" });
+  });
+
+  it("saves, resets, previews and test-sends a reminder wording", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ ok: true }));
+    const client = api(fetchImpl);
+    await client.saveReminderTemplate({ kind: "overdue", tone: "firm", subject: "S", body: "B" });
+    await client.resetReminderTemplate("overdue", "firm");
+    await client.previewReminder("S", "B");
+    await client.sendTestReminder("S", "B");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "PUT http://go:8080/api/reminders/templates",
+      "DELETE http://go:8080/api/reminders/templates?kind=overdue&tone=firm",
+      "POST http://go:8080/api/reminders/preview",
+      "POST http://go:8080/api/reminders/test",
+    ]);
+  });
+
+  it("lists the reminder schedule and sets one invoice's override or many at once", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ reminders: [{ invoice_id: "i1" }], updated: 2, ok: true }));
+    const client = api(fetchImpl);
+    expect(await client.getReminderSchedule()).toEqual([{ invoice_id: "i1" }]);
+    await client.saveInvoiceReminder("i 1", { every_days: 7 });
+    await client.resetInvoiceReminder("i 1");
+    await client.applyReminderRule(["i1", "i2"], { every_days: 7 });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET http://go:8080/api/reminders/schedule",
+      "PUT http://go:8080/api/invoices/i%201/reminders",
+      "DELETE http://go:8080/api/invoices/i%201/reminders",
+      "POST http://go:8080/api/reminders/apply",
+    ]);
+    expect(JSON.parse(calls[3].body!)).toEqual({ invoice_ids: ["i1", "i2"], rule: { every_days: 7 } });
+  });
+
+  it("reads, saves and removes the Jinius connection", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ connected: true, secret_mask: "••••••••" }));
+    const client = api(fetchImpl);
+    expect(await client.getJinius()).toMatchObject({ connected: true });
+    await client.connectJinius({ environment: "integration", client_id: "id", client_secret: "shh" });
+    await client.disconnectJinius();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET http://go:8080/api/me/jinius",
+      "PUT http://go:8080/api/me/jinius",
+      "DELETE http://go:8080/api/me/jinius",
+    ]);
+    expect(JSON.parse(calls[1].body!)).toEqual({ environment: "integration", client_id: "id", client_secret: "shh" });
+  });
+
+  it("reads and uses the opt-out link", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ client: "Maria", company: "Studio", opted_out: false }));
+    expect(await api(fetchImpl).getOptOut("tok")).toMatchObject({ client: "Maria" });
+    await api(fetchImpl).optOut("tok");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["GET http://go:8080/api/unsubscribe/tok", "POST http://go:8080/api/unsubscribe/tok"]);
+  });
+
+  it("lists bank statement lines that may match an invoice", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ suggestions: [{ id: "s1" }] }));
+    expect(await api(fetchImpl).listPaymentSuggestions()).toEqual([{ id: "s1" }]);
+    expect(calls[0].url).toBe("http://go:8080/api/payment-suggestions");
   });
 });

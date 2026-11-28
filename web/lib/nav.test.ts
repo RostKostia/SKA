@@ -11,6 +11,10 @@ describe("navigation", () => {
     expect(NAV_ITEMS.find((item) => item.href === "/debtors")?.label).toBe("Receivables");
   });
 
+  it("has no Chat item: chats open from an invoice's Remind button", () => {
+    expect(NAV_ITEMS.some((item) => item.href.includes("chat") || item.label === "Chat")).toBe(false);
+  });
+
   it("keeps the account page out of the main nav", () => {
     expect(NAV_ITEMS.some((item) => item.href === ACCOUNT_HREF)).toBe(false);
   });

@@ -22,6 +22,7 @@ export type Account = User & {
   google_email?: string;
   created_at: string;
   last_login_at: string | null;
+  theme: "light" | "dark" | "system";
 };
 
 // GET /api/auth/status. mode "dev": every request is the owner, there is no sign-in.
@@ -73,6 +74,100 @@ export type Invoice = {
   payment_link_url: string | null;
   sent_at: string | null;
   paid_at: string | null;
+};
+
+// A user's Jinius account. The client secret is never part of it: only a mask.
+export type JiniusStatus = {
+  connected: boolean;
+  environment?: "integration" | "production";
+  client_id?: string;
+  secret_mask?: string;
+  status?: "connected" | "failed";
+  last_error?: string;
+  connected_at?: string;
+  last_checked_at?: string;
+  legal_entity?: string;
+  ready: boolean; // this server can store a Jinius secret
+  production: boolean; // this server knows the production address
+};
+
+// A user's own reminder schedule. custom is false while these are only the starting values.
+export type MyReminderSettings = {
+  enabled: boolean;
+  before_due_days: number[];
+  on_due_date: boolean;
+  first_after_due_days: number;
+  every_days: number;
+  max_reminders: number;
+  timezone: string;
+  quiet_from: string;
+  quiet_to: string;
+  custom: boolean;
+};
+
+// One reminder's wording, in {{placeholders}}. custom is false for the starting text.
+export type ReminderWording = { kind: "upcoming" | "overdue"; tone: string; label: string; subject: string; body: string; custom: boolean };
+
+export type MyReminders = { settings: MyReminderSettings; templates: ReminderWording[]; placeholders: string[] };
+
+// A wording filled in with sample values. The html_ fields are escaped.
+export type ReminderPreview = { subject: string; body: string; html_subject: string; html_body: string; unknown_placeholders: string[] };
+
+// An invoice's own schedule and wording. A missing field means "use my setting".
+export type ReminderRule = {
+  enabled?: boolean;
+  before_due_days?: number[];
+  on_due_date?: boolean;
+  first_after_due_days?: number;
+  every_days?: number;
+  max_reminders?: number;
+  subject?: string;
+  body?: string;
+};
+
+// One open invoice's reminder state, for the invoices table.
+export type ReminderRow = {
+  invoice_id: string;
+  source: "invoice" | "you" | "company";
+  summary: string;
+  custom_text: boolean;
+  next_date: string | null;
+  next_kind?: "upcoming" | "overdue";
+  stopped?: string;
+  enabled: boolean;
+  before_due_days: number[];
+  on_due_date: boolean;
+  first_after_due_days: number;
+  every_days: number;
+  max_reminders: number;
+  subject?: string;
+  body?: string;
+};
+
+// The opt-out page: whose reminders the link in an email controls.
+export type OptOut = { client: string; company: string; opted_out: boolean };
+
+// A client's "I paid", waiting for the issuer to accept or decline it. The invoice stays unpaid until then.
+export type PaymentDeclaration = {
+  id: string;
+  invoice_id: string;
+  invoice_number: string;
+  client: string;
+  amount_cents: number;
+  declared_on: string;
+  note?: string;
+  status: "pending" | "accepted" | "declined";
+  created_at: string;
+};
+
+// A credit on the bank statement that looks like an invoice's payment. A hint only: it never pays the invoice.
+export type PaymentSuggestion = {
+  id: string;
+  invoice_id: string;
+  invoice_number: string;
+  client: string;
+  amount_cents: number;
+  booked_on: string;
 };
 
 export type Debtor = {
@@ -177,13 +272,16 @@ export type Offer = {
 
 // What the UI draws under a chat message. Other fields depend on the type.
 export type ChatCard = {
-  type: "invoice" | "reminder" | "warning" | "offer" | "financed" | "paid" | "need_details" | "suggestions" | "debtors" | "ok";
+  type: "invoice" | "reminder" | "warning" | "offer" | "financed" | "paid" | "need_details" | "suggestions" | "debtors" | "ok" | "payment_declared";
   offer_id?: string;
   amount_cents?: number;
   fee_cents?: number;
   shortfall_cents?: number;
   chips?: string[];
 };
+
+// One invoice's reminder campaign. It has exactly one chat of its own.
+export type Campaign = { id: string; invoice_id: string; created_at: string };
 
 export type ChatMessage = {
   id: string;

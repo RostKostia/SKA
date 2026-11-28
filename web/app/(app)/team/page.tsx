@@ -20,6 +20,9 @@ import { INVITE_LINK_COOKIE } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Team · Kerdos" };
 
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
+
 const step = (i: number) => ({ "--i": i }) as CSSProperties;
 const day = (iso: string | null) => (iso ? formatDate(iso.slice(0, 10)) : "Never");
 

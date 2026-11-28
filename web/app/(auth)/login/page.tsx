@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { continueWithGoogle, signIn } from "@/app/(auth)/actions";
-import { AuthCard, AuthCardFallback, Field, OrDivider } from "@/components/AuthCard";
+import { AuthCard, AuthCardFallback, Field, GoogleSignIn } from "@/components/AuthCard";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { FlashBanner } from "@/components/FlashBanner";
 import { Button } from "@/components/ui/Button";
@@ -44,15 +44,9 @@ async function LoginContent({ searchParams }: { searchParams: Promise<Params> })
   return (
     <AuthCard title="Sign in" description="Invoices, reminders and a cash forecast for your business.">
       <FlashBanner className="" />
-      {status.google ? (
-        <>
-          <form action={continueWithGoogle} className="grid">
-            <input type="hidden" name="next" value={next} />
-            <Button type="submit">Continue with Google</Button>
-          </form>
-          <OrDivider>or with your email</OrDivider>
-        </>
-      ) : null}
+      <GoogleSignIn configured={status.google} action={continueWithGoogle} divider="or with your email">
+        <input type="hidden" name="next" value={next} />
+      </GoogleSignIn>
       <form action={signIn} className="grid gap-4">
         <input type="hidden" name="next" value={next} />
         <Field label="Email">

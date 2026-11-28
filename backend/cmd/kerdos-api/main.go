@@ -60,6 +60,7 @@ func run(log *slog.Logger) error {
 		Log:       log,
 		Parser:    ai.Rules{},
 		Deliverer: jinius.Mock{PublicURL: cfg.PublicURL},
+		Clock:     time.Now,
 		Mailer:    mail.Log{Log: log},
 		PublicURL: cfg.PublicURL,
 		Demo:      cfg.Demo,
@@ -69,6 +70,7 @@ func run(log *slog.Logger) error {
 	if cfg.AnthropicAPIKey != "" {
 		a.Parser = &ai.Claude{APIKey: cfg.AnthropicAPIKey, Model: cfg.AnthropicModel, BaseURL: cfg.AnthropicBaseURL, HTTP: httpClient, Log: log}
 	}
+	a.JiniusURL, a.JiniusProductionURL = cfg.JiniusBaseURL, cfg.JiniusProductionURL
 	if cfg.SMTPHost != "" {
 		a.Mailer = mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}
 	}

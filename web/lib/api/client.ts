@@ -1,6 +1,7 @@
 import type {
   Account,
   AuthStatus,
+  Campaign,
   ChatMessage,
   Dashboard,
   Debtor,
@@ -10,11 +11,20 @@ import type {
   ImportResult,
   ImportStatus,
   Invoice,
+  JiniusStatus,
   Message,
+  MyReminderSettings,
+  MyReminders,
   Offer,
+  OptOut,
+  PaymentDeclaration,
+  PaymentSuggestion,
   Invite,
   InviteInfo,
   ReminderPolicy,
+  ReminderPreview,
+  ReminderRow,
+  ReminderRule,
   SheetsExport,
   SheetsStatus,
   SignedIn,
@@ -35,6 +45,7 @@ export interface ApiClient {
   // The account page.
   getMe(): Promise<Account>;
   updateMe(input: { name?: string; email?: string; current_password?: string }): Promise<Account>;
+  setTheme(theme: "light" | "dark" | "system"): Promise<Account>;
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
   linkGoogle(returnTo: string): Promise<string>;
   unlinkGoogle(): Promise<Account>;
@@ -48,12 +59,31 @@ export interface ApiClient {
 
   getDashboard(): Promise<Dashboard>;
 
-  listChat(): Promise<ChatMessage[]>;
-  sendChat(text: string): Promise<ChatMessage[]>;
+  openCampaign(invoiceId: string): Promise<{ campaign: Campaign; created: boolean }>;
+  listCampaignChat(campaignId: string): Promise<ChatMessage[]>;
+  sendCampaignChat(campaignId: string, text: string): Promise<ChatMessage[]>;
 
   listInvoices(filter?: { direction?: Direction; status?: string }): Promise<Invoice[]>;
   remindInvoice(id: string): Promise<Message>;
   cancelInvoice(id: string): Promise<Invoice>;
+  getJinius(): Promise<JiniusStatus>;
+  connectJinius(input: { environment: string; client_id: string; client_secret: string }): Promise<JiniusStatus>;
+  disconnectJinius(): Promise<void>;
+  getMyReminders(): Promise<MyReminders>;
+  saveMyReminders(settings: Omit<MyReminderSettings, "custom">): Promise<MyReminderSettings>;
+  saveReminderTemplate(wording: { kind: string; tone: string; subject: string; body: string }): Promise<void>;
+  resetReminderTemplate(kind: string, tone: string): Promise<void>;
+  previewReminder(subject: string, body: string): Promise<ReminderPreview>;
+  sendTestReminder(subject: string, body: string): Promise<void>;
+  getReminderSchedule(): Promise<ReminderRow[]>;
+  saveInvoiceReminder(id: string, rule: ReminderRule): Promise<void>;
+  resetInvoiceReminder(id: string): Promise<void>;
+  applyReminderRule(invoiceIds: string[], rule: ReminderRule): Promise<number>;
+  getOptOut(token: string): Promise<OptOut>;
+  optOut(token: string): Promise<OptOut>;
+  listPaymentDeclarations(): Promise<PaymentDeclaration[]>;
+  decidePaymentDeclaration(id: string, decision: "accept" | "decline"): Promise<PaymentDeclaration>;
+  listPaymentSuggestions(): Promise<PaymentSuggestion[]>;
   listDebtors(): Promise<Debtor[]>;
 
   getForecast(horizonDays?: number): Promise<Forecast>;

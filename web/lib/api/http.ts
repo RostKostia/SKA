@@ -3,6 +3,7 @@ import type {
   Account,
   ApiErrorBody,
   AuthStatus,
+  Campaign,
   ChatMessage,
   Dashboard,
   Debtor,
@@ -11,11 +12,19 @@ import type {
   ImportResult,
   ImportStatus,
   Invoice,
+  JiniusStatus,
   Message,
+  MyReminderSettings,
+  MyReminders,
   Offer,
+  OptOut,
+  PaymentDeclaration,
+  PaymentSuggestion,
   Invite,
   InviteInfo,
   ReminderPolicy,
+  ReminderPreview,
+  ReminderRow,
   SheetsExport,
   SheetsStatus,
   SignedIn,
@@ -36,7 +45,7 @@ export function createHttpApi(opts: Options): ApiClient {
   const doFetch = opts.fetch ?? fetch;
 
   async function call<T>(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
     path: string,
     init: { query?: Query; body?: unknown; text?: boolean } = {},
   ): Promise<T> {
@@ -80,6 +89,7 @@ export function createHttpApi(opts: Options): ApiClient {
 
     getMe: () => call<Account>("GET", "/me"),
     updateMe: (input) => call<Account>("PATCH", "/me", { body: input }),
+    setTheme: (theme) => call<Account>("PUT", "/me/theme", { body: { theme } }),
     changePassword: (currentPassword, newPassword) =>
       call<void>("POST", "/me/password", { body: { current_password: currentPassword, new_password: newPassword } }),
     linkGoogle: async (returnTo) => (await call<{ url: string }>("POST", "/me/google/link", { body: { return_to: returnTo } })).url,
@@ -93,13 +103,47 @@ export function createHttpApi(opts: Options): ApiClient {
 
     getDashboard: () => call<Dashboard>("GET", "/dashboard"),
 
-    listChat: async () => (await call<{ messages: ChatMessage[] }>("GET", "/chat")).messages,
-    sendChat: async (text) => (await call<{ messages: ChatMessage[] }>("POST", "/chat", { body: { text } })).messages,
+    openCampaign: (invoiceId) => call<{ campaign: Campaign; created: boolean }>("POST", `/invoices/${enc(invoiceId)}/campaign`),
+    listCampaignChat: async (campaignId) =>
+      (await call<{ messages: ChatMessage[] }>("GET", `/campaigns/${enc(campaignId)}/chat`)).messages,
+    sendCampaignChat: async (campaignId, text) =>
+      (await call<{ messages: ChatMessage[] }>("POST", `/campaigns/${enc(campaignId)}/chat`, { body: { text } })).messages,
 
     listInvoices: async (filter = {}) =>
       (await call<{ invoices: Invoice[] }>("GET", "/invoices", { query: filter })).invoices,
     remindInvoice: (id) => call<Message>("POST", `/invoices/${enc(id)}/remind`),
     cancelInvoice: (id) => call<Invoice>("POST", `/invoices/${enc(id)}/cancel`),
+    getJinius: () => call<JiniusStatus>("GET", "/me/jinius"),
+    connectJinius: (input) => call<JiniusStatus>("PUT", "/me/jinius", { body: input }),
+    disconnectJinius: async () => {
+      await call("DELETE", "/me/jinius");
+    },
+    getMyReminders: () => call<MyReminders>("GET", "/reminders/mine"),
+    saveMyReminders: (settings) => call<MyReminderSettings>("PUT", "/reminders/mine", { body: settings }),
+    saveReminderTemplate: async (wording) => {
+      await call("PUT", "/reminders/templates", { body: wording });
+    },
+    resetReminderTemplate: async (kind, tone) => {
+      await call("DELETE", "/reminders/templates", { query: { kind, tone } });
+    },
+    previewReminder: (subject, body) => call<ReminderPreview>("POST", "/reminders/preview", { body: { subject, body } }),
+    sendTestReminder: async (subject, body) => {
+      await call("POST", "/reminders/test", { body: { subject, body } });
+    },
+    getReminderSchedule: async () => (await call<{ reminders: ReminderRow[] }>("GET", "/reminders/schedule")).reminders,
+    saveInvoiceReminder: async (id, rule) => {
+      await call("PUT", `/invoices/${enc(id)}/reminders`, { body: rule });
+    },
+    resetInvoiceReminder: async (id) => {
+      await call("DELETE", `/invoices/${enc(id)}/reminders`);
+    },
+    applyReminderRule: async (invoiceIds, rule) =>
+      (await call<{ updated: number }>("POST", "/reminders/apply", { body: { invoice_ids: invoiceIds, rule } })).updated,
+    getOptOut: (token) => call<OptOut>("GET", `/unsubscribe/${enc(token)}`),
+    optOut: (token) => call<OptOut>("POST", `/unsubscribe/${enc(token)}`),
+    listPaymentDeclarations: async () => (await call<{ declarations: PaymentDeclaration[] }>("GET", "/payment-declarations")).declarations,
+    decidePaymentDeclaration: (id, decision) => call<PaymentDeclaration>("POST", `/payment-declarations/${enc(id)}/${decision}`),
+    listPaymentSuggestions: async () => (await call<{ suggestions: PaymentSuggestion[] }>("GET", "/payment-suggestions")).suggestions,
     listDebtors: async () => (await call<{ debtors: Debtor[] }>("GET", "/debtors")).debtors,
 
     getForecast: (horizonDays) => call<Forecast>("GET", "/forecast", { query: { horizon: horizonDays } }),

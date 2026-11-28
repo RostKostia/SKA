@@ -387,6 +387,21 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request, u app.User) er
 	return nil
 }
 
+func (s *Server) setTheme(w http.ResponseWriter, r *http.Request, u app.User) error {
+	var in struct {
+		Theme string `json:"theme"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		return err
+	}
+	acc, err := s.App.SetTheme(r.Context(), u, in.Theme)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, acc)
+	return nil
+}
+
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, u app.User) error {
 	var in struct {
 		CurrentPassword string `json:"current_password"`

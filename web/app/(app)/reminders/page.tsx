@@ -1,18 +1,25 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { saveMyReminders } from "@/app/(app)/actions";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
+import { TemplateEditor } from "@/components/reminders/TemplateEditor";
 import { Badge } from "@/components/ui/Badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Card, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/Table";
 import { getApi } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { formatDays } from "@/lib/reminders";
 import type { Tone } from "@/lib/status";
 
 export const metadata: Metadata = { title: "Reminders · Kerdos" };
 
-const days = (n: number) => `${n} ${Math.abs(n) === 1 ? "day" : "days"}`;
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
+
 const step = (i: number) => ({ "--i": i }) as React.CSSProperties;
 
 function emailTone(status: string): Tone {
@@ -21,60 +28,94 @@ function emailTone(status: string): Tone {
   return "neutral";
 }
 
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="grid gap-1 text-sm font-medium">
+      {label}
+      {children}
+      {hint ? <span className="text-xs font-normal text-muted">{hint}</span> : null}
+    </label>
+  );
+}
+
 async function RemindersPageContent() {
   const api = getApi();
   let data;
   try {
-    data = await Promise.all([api.getReminderSettings(), api.listMessages()]);
+    data = await Promise.all([api.getMyReminders(), api.listMessages()]);
   } catch (error) {
     return apiErrorView(error);
   }
-  const [policy, messages] = data;
+  const [mine, messages] = data;
+  const s = mine.settings;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Reminders"
-        description="Kerdos reminds clients by email on its own. To remind someone now, use Remind now on the Invoices or Receivables page."
+        description="Kerdos reminds clients by email for the invoices you created. These are your settings; change one invoice on the Invoices page."
       />
 
-      <Card aria-labelledby="rules-title" className="reveal" style={step(1)}>
+      <Card aria-labelledby="schedule-title" className="reveal" style={step(1)}>
         <CardHeader>
-          <CardTitle id="rules-title">How reminders go out</CardTitle>
-          <Badge tone={policy.enabled ? "success" : "neutral"}>{policy.enabled ? "On" : "Off"}</Badge>
+          <CardTitle id="schedule-title">Your schedule</CardTitle>
+          <Badge tone={s.enabled ? "success" : "neutral"}>{s.enabled ? "On" : "Off"}</Badge>
         </CardHeader>
-        <ul className="grid list-disc gap-2 pl-5">
-          <li>{policy.enabled ? "Automatic reminders are on." : "Automatic reminders are off."}</li>
-          {policy.before_due_days.length ? (
-            <li>A friendly nudge {policy.before_due_days.map(days).join(" and ")} before the due date.</li>
-          ) : null}
-          <li>The first reminder {days(policy.first_after_due_days)} after the due date, then every {days(policy.every_days)}.</li>
-          <li>The tone gets firmer each time: {policy.tone_steps.join(", then ")}.</li>
-          <li>{policy.max_reminders ? `It stops after ${policy.max_reminders} reminders.` : "It keeps going until the invoice is paid or financed."}</li>
-        </ul>
+        <form action={saveMyReminders} className="grid gap-4">
+          <input type="hidden" name="returnTo" value="/reminders" />
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="enabled" defaultChecked={s.enabled} className="size-4 accent-[var(--accent)]" />
+            Send reminders automatically
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Days before the due date" hint="For example 7, 1. Leave empty for none.">
+              <Input name="before_due_days" defaultValue={formatDays(s.before_due_days)} placeholder="7, 1" />
+            </Field>
+            <Field label="First one after the due date (days)">
+              <Input name="first_after_due_days" inputMode="numeric" defaultValue={s.first_after_due_days} />
+            </Field>
+            <Field label="Then every (days)">
+              <Input name="every_days" inputMode="numeric" defaultValue={s.every_days} />
+            </Field>
+            <Field label="At most (reminders)" hint="Overdue reminders per invoice.">
+              <Input name="max_reminders" inputMode="numeric" defaultValue={s.max_reminders} />
+            </Field>
+            <Field label="Your timezone" hint="Like Asia/Nicosia.">
+              <Input name="timezone" defaultValue={s.timezone} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Quiet from">
+                <Input name="quiet_from" type="time" defaultValue={s.quiet_from} />
+              </Field>
+              <Field label="Until">
+                <Input name="quiet_to" type="time" defaultValue={s.quiet_to} />
+              </Field>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" name="on_due_date" defaultChecked={s.on_due_date} className="size-4 accent-[var(--accent)]" />
+            Also remind on the due date
+          </label>
+          <p className="text-sm text-muted">
+            Nothing is sent automatically during the quiet hours; it waits for the morning. Reminders stop as soon as an invoice is paid or voided, and a client can opt out from the link in every email.
+          </p>
+          <div>
+            <Button type="submit" variant="primary">Save schedule</Button>
+          </div>
+        </form>
       </Card>
 
-      {policy.templates.length ? (
-        <section className="reveal grid gap-3" aria-labelledby="templates-title" style={step(2)}>
-          <div className="grid gap-1">
-            <h2 id="templates-title" className="text-base font-semibold">Email templates</h2>
-            <p className="text-sm text-muted">
-              They use {"{client_name}"}, {"{invoice_number}"}, {"{amount}"} and {"{due_date}"}.
-            </p>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {policy.templates.map((t) => (
-              <Card key={t.id} className="min-w-0">
-                <CardContent>
-                  <h3 className="text-sm font-semibold capitalize">{(t.tone ? `${t.kind}, ${t.tone}` : t.kind).replace(/_/g, " ")}</h3>
-                  <p className="font-medium [overflow-wrap:anywhere]">{t.subject}</p>
-                  <p className="whitespace-pre-line text-sm text-muted [overflow-wrap:anywhere]">{t.body}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <section aria-labelledby="wording-title" className="reveal grid gap-4" style={step(2)}>
+        <div className="grid gap-1">
+          <h2 id="wording-title" className="text-base font-semibold">Your wording</h2>
+          <p className="text-sm text-muted">Edit the subject and message of each reminder. Changing them affects only your invoices.</p>
+        </div>
+        <div className="grid gap-4 xl:grid-cols-2">
+          {mine.templates.map((wording) => (
+            <TemplateEditor key={`${wording.kind}-${wording.tone}-${wording.custom}`} wording={wording} placeholders={mine.placeholders} />
+          ))}
+        </div>
+      </section>
 
       <section aria-labelledby="log-title" className="reveal grid gap-3" style={step(3)}>
         <h2 id="log-title" className="text-base font-semibold">Emails sent</h2>

@@ -9,6 +9,10 @@
 --   Andreas (pays ~30 days late) owes €380, due day −5 (overdue), expected day 25.
 --   → "In 12 days you'll be €800 negative." See db/tests/demo_story.sql for the full walk-through.
 
+-- The sample payments are the one thing allowed to have basis 'demo_seed' (see migration 6).
+-- SET LOCAL lasts only for this transaction.
+SET LOCAL kerdos.demo_seed = 'on';
+
 INSERT INTO company (name, email, iban, vat_registered, payment_terms_days)
 VALUES ('Nicosia Studio', 'owner@example.com', 'CY00 0000 0000 0000 0000 0000 0000', false, 14);
 
@@ -92,8 +96,8 @@ BEGIN
         FROM invoices i JOIN counterparties c ON c.id = i.counterparty_id WHERE i.id = v_id;
 
         IF r.paid IS NOT NULL THEN
-            INSERT INTO payments (invoice_id, amount_cents, received_on, method, provider, external_id)
-            VALUES (v_id, r.amount, d0 + r.paid, 'bank_transfer', 'mock', 'mock-pay-' || v_id);
+            INSERT INTO payments (invoice_id, amount_cents, received_on, method, provider, external_id, basis)
+            VALUES (v_id, r.amount, d0 + r.paid, 'bank_transfer', 'mock', 'mock-pay-' || v_id, 'demo_seed');
             -- The payment trigger marks the invoice paid at now(); show the business date instead.
             UPDATE invoices SET paid_at = (d0 + r.paid)::timestamptz + interval '12 hours' WHERE id = v_id;
         END IF;

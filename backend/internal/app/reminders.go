@@ -23,7 +23,7 @@ type QueuedReminder struct {
 // actually sent, polite → firm → final, never for paid or financed invoices.
 func (a *App) QueueDueReminders(ctx context.Context) ([]QueuedReminder, error) {
 	rows, err := a.DB.QueryContext(ctx, `SELECT d.kind, d.invoice_id::text, d.number, d.policy_id::text, d.sequence, coalesce(d.tone, ''),
-			d.dedupe_key, o.counterparty_name
+			d.dedupe_key, o.counterparty_name, coalesce(d.owner_id::text, '')
 		FROM reminders_due d JOIN invoice_overview o ON o.id = d.invoice_id ORDER BY d.due_on, d.number`)
 	if err != nil {
 		return nil, err
@@ -32,12 +32,13 @@ func (a *App) QueueDueReminders(ctx context.Context) ([]QueuedReminder, error) {
 		r      QueuedReminder
 		policy string
 		dedupe string
+		owner  string
 	}
 	var list []due
 	for rows.Next() {
 		var d due
 		var seq sql.NullInt64
-		if err := rows.Scan(&d.r.Kind, &d.r.InvoiceID, &d.r.Number, &d.policy, &seq, &d.r.Tone, &d.dedupe, &d.r.Client); err != nil {
+		if err := rows.Scan(&d.r.Kind, &d.r.InvoiceID, &d.r.Number, &d.policy, &seq, &d.r.Tone, &d.dedupe, &d.r.Client, &d.owner); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -49,7 +50,16 @@ func (a *App) QueueDueReminders(ctx context.Context) ([]QueuedReminder, error) {
 		return nil, err
 	}
 	out := []QueuedReminder{}
+	quiet := map[string]bool{} // by owner: it is night for them, so these wait for the morning
 	for _, d := range list {
+		held, known := quiet[d.owner]
+		if !known {
+			held = a.quietNow(ctx, d.owner)
+			quiet[d.owner] = held
+		}
+		if held {
+			continue
+		}
 		id, err := a.queueMessage(ctx, a.DB, msgSpec{Kind: d.r.Kind, Tone: d.r.Tone, Sequence: d.r.Sequence, PolicyID: d.policy,
 			Mode: "automated", InvoiceID: d.r.InvoiceID, Dedupe: d.dedupe})
 		var appErr *Error

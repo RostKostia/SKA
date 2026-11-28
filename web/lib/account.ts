@@ -13,3 +13,10 @@ export function initials(name: string): string {
 export function roleLabel(role: string): string {
   return role === "admin" ? "Owner" : "Member";
 }
+
+// What the "Continue with Google" button does on a server: it works when Google is set up; when it
+// isn't it is shown disabled with a hint while developing, and not shown at all in production.
+export function googleButton(configured: boolean, nodeEnv: string | undefined): "enabled" | "disabled" | "hidden" {
+  if (configured) return "enabled";
+  return nodeEnv === "production" ? "hidden" : "disabled";
+}

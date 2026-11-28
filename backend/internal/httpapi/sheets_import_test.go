@@ -179,8 +179,7 @@ func TestSheetsImport(t *testing.T) {
 		want string
 	}{
 		{clients, 2, "add"}, {clients, 3, "update: phone, other names"}, {clients, 4, "error: Name is missing; Email"}, {clients, 5, "unchanged"},
-		{payments, 2, "add: €100"}, {payments, 3, "error: More than the €280"}, {payments, 4, "error: No invoice NOPE-1"},
-		{payments, 5, "error: KRD-2026-0001 is already paid"}, {payments, 6, "error: Date is before RENT-2026-12 was issued"}, {payments, 7, "error: Date is after today"},
+		{payments, 2, "error: Payments can't be imported"}, {payments, 5, "error: Payments can't be imported"}, {payments, 7, "error: Payments can't be imported"},
 		{cash, 2, "add"}, {cash, 3, "skip: same as row 2"}, {cash, 4, "error: Next date is in the past"},
 	} {
 		if got := pv.action(c.tab, c.row); !strings.HasPrefix(got, c.want) {
@@ -189,19 +188,15 @@ func TestSheetsImport(t *testing.T) {
 	}
 	doc = fs.Doc(id)
 	res := doc.Tab(payments).Column("Kerdos result")
-	if got := doc.Tab(payments).Value(3, res); !strings.HasPrefix(got, "Error: No invoice NOPE-1") {
-		t.Errorf("result cell: %q", got)
-	}
-	if got := doc.Tab(payments).Value(1, res); got != "Will add" {
+	if got := doc.Tab(payments).Value(3, res); !strings.HasPrefix(got, "Error: Payments can't be imported") {
 		t.Errorf("result cell: %q", got)
 	}
 
-	// ---- Fix the errors, preview again, and import.
+	// ---- Fix the errors (payments can only be removed), preview again, and import.
 	fs.Type(id, clients, 3, "", "")
-	for _, r := range []int{2, 3, 4, 6} {
+	for r := 1; r <= 6; r++ {
 		fs.Type(id, payments, r, "", "", "", "", "", "")
 	}
-	fs.Type(id, payments, 5, "RENT-2026-12", "Studio Landlord", today.Format("02/01/2006"), "1,500.00", "bank transfer")
 	fs.Type(id, cash, 3, "", "", "", "")
 	owner.call("POST", "/api/imports/sheets/preview", nil, 200, &pv)
 	if !pv.Ready || pv.Token == "" {
@@ -213,7 +208,7 @@ func TestSheetsImport(t *testing.T) {
 	if code := errCode(t, owner, "POST", "/api/imports/sheets/apply", map[string]string{"preview_token": "made-up"}, 409); code != "import_changed" {
 		t.Errorf("apply with a wrong token: %s", code)
 	}
-	fs.Type(id, payments, 1, "KRD-2026-0004", "", serial(-1), 200.0, "cash", "R1") // edited after the preview
+	fs.Type(id, cash, 1, "Salaries", "out", 2500.0, serial(5), "monthly") // edited after the preview
 	if code := errCode(t, owner, "POST", "/api/imports/sheets/apply", map[string]string{"preview_token": pv.Token}, 409); code != "import_changed" {
 		t.Errorf("apply after the sheet changed: %s", code)
 	}
@@ -235,16 +230,8 @@ func TestSheetsImport(t *testing.T) {
 		phone != "+357 22 000000" || aliases != "Elena|Elena's Bakery|Elena B." {
 		t.Errorf("updated client: %q %q %v", phone, aliases, err)
 	}
-	var paid int64
-	var rentStatus string
-	_ = db.QueryRowContext(ctx, `SELECT coalesce(sum(p.amount_cents), 0) FROM payments p JOIN invoices i ON i.id = p.invoice_id
-		WHERE i.number = 'KRD-2026-0004' AND p.method = 'cash' AND p.external_id = 'R1'`).Scan(&paid)
-	_ = db.QueryRowContext(ctx, `SELECT status FROM invoices WHERE number = 'RENT-2026-12'`).Scan(&rentStatus)
-	if paid != 20000 || rentStatus != "paid" {
-		t.Errorf("payments: %d cents on KRD-2026-0004, rent %s", paid, rentStatus)
-	}
 	var flows int
-	_ = db.QueryRowContext(ctx, `SELECT count(*) FROM cashflows WHERE label = 'Salaries' AND source = 'import' AND recurrence = 'monthly'`).Scan(&flows)
+	_ = db.QueryRowContext(ctx, `SELECT count(*) FROM cashflows WHERE label = 'Salaries' AND source = 'import' AND recurrence = 'monthly' AND amount_cents = 250000`).Scan(&flows)
 	if flows != 1 {
 		t.Errorf("imported cash flows: %d", flows)
 	}
@@ -253,7 +240,7 @@ func TestSheetsImport(t *testing.T) {
 	if messagesAfter != messagesBefore {
 		t.Errorf("the import queued %d emails", messagesAfter-messagesBefore)
 	}
-	if got := fs.Doc(id).Tab(payments).Value(1, res); !strings.HasPrefix(got, "Added ") {
+	if got := fs.Doc(id).Tab(cash).Value(1, fs.Doc(id).Tab(cash).Column("Kerdos result")); !strings.HasPrefix(got, "Added ") {
 		t.Errorf("result after apply: %q", got)
 	}
 
@@ -262,7 +249,7 @@ func TestSheetsImport(t *testing.T) {
 		t.Errorf("second apply: %s", code)
 	}
 	owner.call("POST", "/api/imports/sheets/preview", nil, 200, &pv)
-	if pv.Ready || pv.action(payments, 2) != "skip: already in Kerdos" || pv.action(clients, 2) != "unchanged: " || pv.action(cash, 2) != "skip: already in Kerdos" {
+	if pv.Ready || pv.action(clients, 2) != "unchanged: " || pv.action(cash, 2) != "skip: already in Kerdos" {
 		t.Errorf("preview after import: %+v", pv.Rows)
 	}
 
@@ -354,43 +341,40 @@ func TestCSVImport(t *testing.T) {
 	if pv.Ready || pv.Token != "" || len(pv.Tabs) != 1 || pv.Tabs[0].Tab != "Payments" || pv.Tabs[0].Errors != 3 {
 		t.Errorf("bad payments preview: %+v", pv)
 	}
-	if got := pv.action("Payments", 3); !strings.HasPrefix(got, "error: No invoice NOPE-123") {
+	if got := pv.action("Payments", 3); !strings.HasPrefix(got, "error: Payments can't be imported") {
 		t.Errorf("row 3: %q", got)
 	}
 
-	// A good file: preview, apply, and a second apply that changes nothing.
-	good := "Invoice,Client or supplier,Date,Amount,Method,Reference\n" +
-		"KRD-2026-0004,," + day(-1) + ",200.00,bank transfer,BOC-TRX-1\n" +
-		"INS-88213,Cyprus Insurance," + day(-1) + ",\"600.00\",bank transfer,BOC-TRX-2\n"
+	// A good payments file still fails: an invoice is paid only when the client confirms it.
+	owner.call("POST", "/api/imports/csv/preview", map[string]string{"content": "Invoice,Client or supplier,Date,Amount,Method,Reference\nKRD-2026-0004,," + day(-1) + ",200.00,bank transfer,BOC-TRX-1\n"}, 200, &pv)
+	if pv.Ready || pv.Tabs[0].Errors != 1 {
+		t.Errorf("payments preview: %+v", pv)
+	}
+
+	// A good clients file: preview, apply, and a second apply that changes nothing.
+	good := "Name,Email,Phone\nΜαρία Σάββα,maria@example.com,99123456\n"
 	owner.call("POST", "/api/imports/csv/preview", map[string]string{"content": good}, 200, &pv)
-	if !pv.Ready || pv.Token == "" || pv.Tabs[0].Add != 2 {
+	if !pv.Ready || pv.Token == "" || pv.Tabs[0].Tab != "Clients & suppliers" || pv.Tabs[0].Add != 1 {
 		t.Fatalf("good preview: %+v", pv)
 	}
-	edited := strings.Replace(good, "200.00", "250.00", 1)
+	edited := strings.Replace(good, "99123456", "99000000", 1)
 	if code := errCode(t, owner, "POST", "/api/imports/csv/apply", map[string]string{"content": edited, "preview_token": pv.Token}, 409); code != "import_changed" {
 		t.Errorf("apply of a different file: %s", code)
 	}
 	var ap importReply
 	owner.call("POST", "/api/imports/csv/apply", map[string]string{"content": good, "preview_token": pv.Token}, 200, &ap)
-	if !ap.Applied || ap.Tabs[0].Add != 2 {
+	if !ap.Applied || ap.Tabs[0].Add != 1 {
 		t.Fatalf("apply: %+v", ap)
 	}
-	var insStatus string
-	var paid int64
-	_ = db.QueryRowContext(ctx, `SELECT status FROM invoices WHERE number = 'INS-88213'`).Scan(&insStatus)
-	_ = db.QueryRowContext(ctx, `SELECT coalesce(sum(p.amount_cents), 0) FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.number = 'KRD-2026-0004'`).Scan(&paid)
-	if insStatus != "paid" || paid != 20000 {
-		t.Errorf("after apply: insurance %s, %d cents on KRD-2026-0004", insStatus, paid)
+	var phone string
+	if err := db.QueryRowContext(ctx, `SELECT phone FROM counterparties WHERE name = 'Μαρία Σάββα'`).Scan(&phone); err != nil || phone != "99123456" {
+		t.Errorf("imported client: %q %v", phone, err)
 	}
 	if code := errCode(t, owner, "POST", "/api/imports/csv/apply", map[string]string{"content": good, "preview_token": pv.Token}, 409); code != "import_changed" {
 		t.Errorf("second apply: %s", code)
 	}
 
-	// Clients and cash flows are recognised by their columns too.
-	owner.call("POST", "/api/imports/csv/preview", map[string]string{"content": "Name,Email,Phone\nΜαρία Σάββα,maria@example.com,99123456\n"}, 200, &pv)
-	if len(pv.Tabs) != 1 || pv.Tabs[0].Tab != "Clients & suppliers" || pv.Tabs[0].Add != 1 {
-		t.Errorf("clients preview: %+v", pv)
-	}
+	// Cash flows are recognised by their columns too.
 	owner.call("POST", "/api/imports/csv/preview", map[string]string{"content": "Label,In or out,Amount,Next date,Repeats\nSalaries,out,2400," + day(5) + ",monthly\n"}, 200, &pv)
 	if len(pv.Tabs) != 1 || pv.Tabs[0].Tab != "Cash flows" || pv.Tabs[0].Add != 1 {
 		t.Errorf("cash flows preview: %+v", pv)

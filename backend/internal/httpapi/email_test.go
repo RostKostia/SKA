@@ -60,11 +60,12 @@ func TestEmailOutcomesAreHonest(t *testing.T) {
 	c := api{t, srv.URL}
 	ctx := context.Background()
 	c.do("POST", "/api/demo/reset", nil, 200, nil)
+	chatPath := campaignChatPath(t, c.do, db)
 
 	// ---- Wrong password: the invoice is sent, the email isn't, and the reply says so.
 	mailer.setFail(true)
 	var r chatReply
-	c.do("POST", "/api/chat", map[string]string{"text": "Invoice Kostas €120"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Invoice Kostas €120"}, 200, &r)
 	text, card, inv := r.last()
 	if strings.Contains(text, "emailed a copy") || !strings.Contains(text, "didn't go out") || !strings.Contains(text, "refused the login") {
 		t.Fatalf("reply should admit the email failed: %q", text)
@@ -90,7 +91,7 @@ func TestEmailOutcomesAreHonest(t *testing.T) {
 	c.do("POST", "/api/messages/not-a-uuid/retry", nil, 404, nil)
 
 	// ---- With a working mailer the reply names the address it went to.
-	c.do("POST", "/api/chat", map[string]string{"text": "Invoice Kostas €50"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Invoice Kostas €50"}, 200, &r)
 	if text, _, _ := r.last(); !strings.Contains(text, "emailed a copy to kostas@example.com") {
 		t.Errorf("success reply: %q", text)
 	}
@@ -98,7 +99,7 @@ func TestEmailOutcomesAreHonest(t *testing.T) {
 	// ---- A cancelled invoice's email never goes out: not via the worker after a manual
 	// requeue (what happened on 28 Nov), and not via Retry.
 	mailer.setFail(true)
-	c.do("POST", "/api/chat", map[string]string{"text": "Invoice Kostas €70"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Invoice Kostas €70"}, 200, &r)
 	_, card, inv = r.last()
 	cancelID, cancelMsg := inv.ID, card["email_message_id"].(string)
 	c.do("POST", "/api/invoices/"+cancelID+"/cancel", nil, 200, nil)
@@ -135,7 +136,7 @@ func TestEmailOutcomesAreHonest(t *testing.T) {
 	if m.Status != "failed" || m.Kind != "overdue" || m.Sequence == nil || *m.Sequence != 2 {
 		t.Fatalf("failed manual reminder: %+v", m)
 	}
-	c.do("POST", "/api/chat", map[string]string{"text": "Remind Andreas"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Remind Andreas"}, 200, &r)
 	if text, _, _ := r.last(); !strings.Contains(text, "I tried to remind Andreas") || !strings.Contains(text, "refused the login") {
 		t.Errorf("chat reminder reply: %q", text)
 	}
