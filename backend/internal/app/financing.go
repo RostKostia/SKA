@@ -127,6 +127,9 @@ func (a *App) GetOffer(ctx context.Context, id string) (Offer, error) {
 // AcceptOffer accepts once (a double click gets 409), then simulates the bank paying out:
 // the money lands in the primary account and the forecast updates.
 func (a *App) AcceptOffer(ctx context.Context, u User, id string) (Offer, error) {
+	if a.IsLive(ctx) {
+		return Offer{}, conflict("live", "Kerdos is live: financing here is only a simulation, so it is off")
+	}
 	if !ValidID(id) {
 		return Offer{}, notFound("offer")
 	}

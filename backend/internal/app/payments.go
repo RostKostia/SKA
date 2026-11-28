@@ -91,7 +91,7 @@ func (a *App) afterPayment(ctx context.Context, tx *sql.Tx, userID string, inv I
 // invoice's money repays the advance instead, so it does not reach the balance. With a real bank
 // (no current balance) there is nothing to simulate.
 func (a *App) creditMockBank(ctx context.Context, tx *sql.Tx, inv Invoice, amount int64) (any, error) {
-	if inv.IsFinanced {
+	if inv.IsFinanced || a.IsLive(ctx) { // once live the balance comes only from the bank
 		return nil, nil
 	}
 	var acct string

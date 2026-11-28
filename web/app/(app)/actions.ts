@@ -465,7 +465,7 @@ export async function goLive(data: FormData) {
   await run(data, async () => {
     if (text(data, "confirm") !== "yes") return { error: "Tick the box to confirm." };
     const res = await getApi().goLive();
-    return `Kerdos is live. Removed ${res.removed} sample invoice${res.removed === 1 ? "" : "s"}; invoices now go only through Jinius.`;
+    return `Kerdos is live. Removed ${res.removed} sample invoice${res.removed === 1 ? "" : "s"} and the sample bank; invoices now go only through Jinius and the balance only comes from your bank.`;
   });
 }
 

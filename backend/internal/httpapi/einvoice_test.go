@@ -438,6 +438,15 @@ func TestSendAllAndGoLive(t *testing.T) {
 	if !live.Live || live.Removed < 5 {
 		t.Fatalf("go live: %+v", live)
 	}
+	var bankRows, mockSnaps int
+	_ = db.QueryRow(`SELECT count(*) FROM bank_connections WHERE provider = 'mock'`).Scan(&bankRows)
+	_ = db.QueryRow(`SELECT count(*) FROM balance_snapshots WHERE source IN ('mock', 'simulated')`).Scan(&mockSnaps)
+	if bankRows != 0 || mockSnaps != 0 {
+		t.Fatalf("sample bank left: %d connections, %d made-up balances", bankRows, mockSnaps)
+	}
+	if _, err := db.Exec(`INSERT INTO bank_connections (provider, subscription_id, status) VALUES ('mock', 'again', 'active')`); err == nil {
+		t.Fatal("the database took a mock bank while live")
+	}
 	var mocks, kept int
 	_ = db.QueryRow(`SELECT count(*) FROM invoices WHERE provider = 'mock' OR source = 'manual' AND direction = 'payable'`).Scan(&mocks)
 	_ = db.QueryRow(`SELECT count(*) FROM invoices WHERE id = $1`, sent.ID).Scan(&kept)
