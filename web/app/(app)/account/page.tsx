@@ -22,6 +22,9 @@ import { SheetsCard } from "./SheetsCard";
 
 export const metadata: Metadata = { title: "Account · Kerdos" };
 
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
+
 const step = (i: number) => ({ "--i": i }) as CSSProperties;
 
 async function AccountPageContent() {

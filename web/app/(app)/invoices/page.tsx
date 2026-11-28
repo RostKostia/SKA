@@ -24,6 +24,9 @@ import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Invoices · Kerdos" };
 
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
+
 type Params = Record<string, string | string[] | undefined>;
 
 const STATUSES: DisplayStatus[] = ["unpaid", "overdue", "partially_paid", "paid", "financed", "draft", "cancelled"];

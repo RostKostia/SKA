@@ -14,6 +14,9 @@ import { formatDate, formatMoney, formatMoneyCompact } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Forecast · Kerdos" };
 
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
+
 type Params = Record<string, string | string[] | undefined>;
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
 

@@ -102,6 +102,9 @@ async function OverviewContent() {
   );
 }
 
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
+
 export default function Overview() {
   return (
     <Suspense fallback={<PageFallback />}>

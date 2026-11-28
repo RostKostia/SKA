@@ -14,6 +14,9 @@ import { formatMoney } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Receivables · Kerdos" };
 
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
+
 async function DebtorsPageContent() {
   let debtors;
   try {
