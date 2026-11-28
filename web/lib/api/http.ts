@@ -36,6 +36,7 @@ import type {
   JiniusImportResult,
   SendAllResult,
   JiniusSyncResult,
+  PayBillResult,
   SentInvoice,
 } from "./types";
 
@@ -127,6 +128,8 @@ export function createHttpApi(opts: Options): ApiClient {
     syncJinius: () => call<JiniusSyncResult>("POST", "/jinius/sync"),
     importFromJinius: () => call<JiniusImportResult>("POST", "/jinius/import"),
     sendAllToJinius: () => call<SendAllResult>("POST", "/jinius/send-all"),
+    payBill: (id) => call<PayBillResult>("POST", `/invoices/${enc(id)}/pay-bill`),
+    delayBill: (id) => call<Invoice>("POST", `/invoices/${enc(id)}/delay`),
     goLive: () => call<GoLiveResult>("POST", "/company/go-live"),
     listCounterparties: async () => (await call<{ counterparties: Counterparty[] }>("GET", "/counterparties")).counterparties,
     getCounterpartyTax: (id) => call<CounterpartyTax>("GET", `/counterparties/${enc(id)}/tax`),

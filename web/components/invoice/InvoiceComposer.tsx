@@ -194,7 +194,7 @@ export function InvoiceComposer({ clients, defaultCode = "NineteenPercent" }: { 
         <dd className="text-right tabular-nums">{eur(totals.net)}</dd>
         {totals.rows.map((r) => (
           <div key={r.label} className="contents">
-            <dt>{r.vat === 0 && !r.label.endsWith("%") ? r.label : `VAT ${r.label}`} on {eur(r.base)}</dt>
+            <dt>{r.label.endsWith("%") ? `VAT ${r.label}` : r.label} on {eur(r.base)}</dt>
             <dd className="text-right tabular-nums">{eur(r.vat)}</dd>
           </div>
         ))}

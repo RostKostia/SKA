@@ -30,6 +30,7 @@ type fakeJinius struct {
 	// Invoices made on Jinius itself, for the import.
 	extraReceivable []map[string]any
 	payable         []map[string]any
+	marked          []string // invoices we told Jinius we paid
 }
 
 func startFakeJinius(t *testing.T) (*fakeJinius, string) {
@@ -78,6 +79,18 @@ func startFakeJinius(t *testing.T) (*fakeJinius, string) {
 		_, _ = io.WriteString(w, `{"payments":[{"company":"Office Supplies Cyprus","email":"accounts@officesupplies.cy",
 			"legalEntityTaxationFields":{"vatNumber":"10404040Q"}},{"company":"Kostas Georgiou Ltd","email":"kostas@georgiou.cy"}],
 			"pageResponse":{"currentPage":1,"totalPages":1}}`)
+	})
+	mux.HandleFunc("POST /v3/invoices/{id}/markAsPaid", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.marked = append(f.marked, r.PathValue("id"))
+		f.mu.Unlock()
+		if body["paymentMethod"] != "Other" || body["paymentAmount"] == nil {
+			w.WriteHeader(400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": r.PathValue("id"), "documentNumber": "x", "status": "InReview"})
 	})
 	mux.HandleFunc("GET /v3/invoices/payable", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"documents": f.payable, "pageResponse": map[string]any{"currentPage": 1, "totalPages": 1}})
@@ -438,14 +451,10 @@ func TestSendAllAndGoLive(t *testing.T) {
 	if !live.Live || live.Removed < 5 {
 		t.Fatalf("go live: %+v", live)
 	}
-	var bankRows, mockSnaps int
-	_ = db.QueryRow(`SELECT count(*) FROM bank_connections WHERE provider = 'mock'`).Scan(&bankRows)
-	_ = db.QueryRow(`SELECT count(*) FROM balance_snapshots WHERE source IN ('mock', 'simulated')`).Scan(&mockSnaps)
-	if bankRows != 0 || mockSnaps != 0 {
-		t.Fatalf("sample bank left: %d connections, %d made-up balances", bankRows, mockSnaps)
-	}
-	if _, err := db.Exec(`INSERT INTO bank_connections (provider, subscription_id, status) VALUES ('mock', 'again', 'active')`); err == nil {
-		t.Fatal("the database took a mock bank while live")
+	// The sample balance stays (migration 16).
+	var balance int64
+	if err := db.QueryRow(`SELECT available_cents FROM current_balance`).Scan(&balance); err != nil || balance <= 0 {
+		t.Fatalf("sample balance after going live: %d %v", balance, err)
 	}
 	var mocks, kept int
 	_ = db.QueryRow(`SELECT count(*) FROM invoices WHERE provider = 'mock' OR source = 'manual' AND direction = 'payable'`).Scan(&mocks)
@@ -481,4 +490,96 @@ func (m *mailCount) count(t *testing.T, invoiceID string) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+// TestPayBill: "Pay now" on a supplier's invoice takes the money off the balance, marks it paid,
+// and tells Jinius for a Jinius invoice; "Delay decision" changes nothing.
+func TestPayBill(t *testing.T) {
+	b, a, db := newDevServer(t)
+	if _, err := db.Exec(`DELETE FROM jinius_connections`); err != nil {
+		t.Fatal(err)
+	}
+	fj, jurl := startFakeJinius(t)
+	a.TokenBox = testBox(t, 5)
+	a.JiniusURL = jurl
+	a.Deliverer = &app.JiniusSwitch{App: a, Mock: jinius.Mock{PublicURL: "http://front"}}
+	balance := func() int64 {
+		var c int64
+		_ = db.QueryRow(`SELECT available_cents FROM current_balance`).Scan(&c)
+		return c
+	}
+
+	// A sample bill, not on Jinius.
+	var rent string
+	_ = db.QueryRow(`SELECT id::text FROM invoices WHERE direction = 'payable' AND description = 'Studio rent'`).Scan(&rent)
+	var inv app.Invoice
+	b.call("POST", "/api/invoices/"+rent+"/delay", nil, 200, &inv)
+	before := balance()
+	var res app.PayBillResult
+	b.call("POST", "/api/invoices/"+rent+"/pay-bill", nil, 200, &res)
+	if res.Invoice.Status != "paid" || res.Jinius != "" || res.BalanceCents == nil || *res.BalanceCents != before-150000 || balance() != before-150000 {
+		t.Fatalf("rent: %+v balance %d → %d", res, before, balance())
+	}
+	if code := errCode(t, b, "POST", "/api/invoices/"+rent+"/pay-bill", nil, 409); code != "not_open" {
+		t.Fatalf("paid twice: %q", code)
+	}
+	var form struct{ Seller, Buyer struct{ Name string } }
+	b.call("GET", "/api/invoices/"+rent+"/form", nil, 200, &form)
+	if form.Seller.Name != "Studio Landlord" {
+		t.Fatalf("a bill's seller is the supplier: %+v", form)
+	}
+
+	// A bill received on Jinius: Jinius is told.
+	b.call("PUT", "/api/me/jinius", map[string]string{"environment": "integration", "client_id": "id", "client_secret": "secret"}, 200, nil)
+	fj.payable = []map[string]any{{"id": "j-300", "documentNumber": "SUP-300", "status": "Approved", "issueDate": "2026-11-20T00:00:00Z",
+		"dueDate": "2026-12-20T00:00:00Z", "issuerVatNumber": "10505050R", "issuerTaxIdNumber": "10505050R",
+		"net": 100, "vatAmount": 19, "totalAmount": 119, "discount": 0, "initial": 100}}
+	var imp app.JiniusImportResult
+	b.call("POST", "/api/jinius/import", nil, 200, &imp)
+	var bill string
+	if err := db.QueryRow(`SELECT id::text FROM invoices WHERE external_id = 'j-300'`).Scan(&bill); err != nil {
+		t.Fatal(err)
+	}
+	before = balance()
+	b.call("POST", "/api/invoices/"+bill+"/pay-bill", nil, 200, &res)
+	if res.Jinius != "marked_paid" || res.JiniusStatus != "InReview" || res.Invoice.Status != "paid" || balance() != before-11900 {
+		t.Fatalf("jinius bill: %+v", res)
+	}
+	if len(fj.marked) != 1 || fj.marked[0] != "j-300" {
+		t.Fatalf("Jinius not told: %v", fj.marked)
+	}
+	// Receivables can't be paid out.
+	var recv string
+	_ = db.QueryRow(`SELECT id::text FROM invoices WHERE direction = 'receivable' AND status = 'sent' LIMIT 1`).Scan(&recv)
+	if code := errCode(t, b, "POST", "/api/invoices/"+recv+"/pay-bill", nil, 409); code != "not_payable" {
+		t.Fatalf("receivable: %q", code)
+	}
+}
+
+// TestMockPayments (TEMPORARY, KERDOS_MOCK_PAYMENTS): "Pay now" works on our own invoices too,
+// moves the balance, and never calls Jinius.
+func TestMockPayments(t *testing.T) {
+	b, a, db := newDevServer(t)
+	a.MockPayments = true
+	balance := func() int64 {
+		var c int64
+		_ = db.QueryRow(`SELECT available_cents FROM current_balance`).Scan(&c)
+		return c
+	}
+	var recv string
+	var owed int64
+	_ = db.QueryRow(`SELECT id::text, outstanding_cents FROM invoice_overview WHERE direction = 'receivable' AND status = 'sent' AND outstanding_cents > 0 ORDER BY number LIMIT 1`).Scan(&recv, &owed)
+	before := balance()
+	var res app.PayBillResult
+	b.call("POST", "/api/invoices/"+recv+"/pay-bill", nil, 200, &res)
+	if res.Invoice.Status != "paid" || res.Jinius != "mock" || balance() != before+owed {
+		t.Fatalf("receivable: %+v balance %d → %d (owed %d)", res, before, balance(), owed)
+	}
+	var rent string
+	_ = db.QueryRow(`SELECT id::text FROM invoices WHERE direction = 'payable' AND description = 'Studio rent'`).Scan(&rent)
+	before = balance()
+	b.call("POST", "/api/invoices/"+rent+"/pay-bill", nil, 200, &res)
+	if res.Invoice.Status != "paid" || res.Jinius != "mock" || balance() != before-150000 {
+		t.Fatalf("payable: %+v", res)
+	}
 }

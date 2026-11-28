@@ -72,6 +72,7 @@ func run(log *slog.Logger) error {
 	}
 	a.JiniusURL, a.JiniusProductionURL = cfg.JiniusBaseURL, cfg.JiniusProductionURL
 	a.JiniusSyncEvery = cfg.JiniusSyncInterval
+	a.MockPayments = cfg.MockPayments
 	switch {
 	case cfg.JiniusMode == "mock":
 	case cfg.JiniusClientID != "" && cfg.JiniusClientSecret != "":

@@ -14,11 +14,13 @@ const STATUS: Record<string, { label: string; tone: Tone; hint: string }> = {
 };
 
 // Where an invoice stands on Jinius. Nothing is shown before it was sent.
-export function JiniusBadge({ invoice }: { invoice: Pick<Invoice, "jinius_status" | "jinius_error"> }) {
+export function JiniusBadge({ invoice }: { invoice: Pick<Invoice, "jinius_status" | "jinius_error"> & { status?: string } }) {
   if (invoice.jinius_error && invoice.jinius_status !== "email_only") {
     return <Badge tone="danger" title={invoice.jinius_error}>Jinius: failed</Badge>;
   }
   if (!invoice.jinius_status) return null;
+  // Paid in Kerdos (a mock payment, for now): a "waiting" Jinius status is out of date, so hide it.
+  if (invoice.status === "paid" && ["WaitingApproval", "WaitingForApproval", "Approved", "InReview"].includes(invoice.jinius_status)) return null;
   const known = STATUS[invoice.jinius_status];
   const title = invoice.jinius_error ? `${known?.hint ?? ""} ${invoice.jinius_error}`.trim() : known?.hint;
   return (

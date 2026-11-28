@@ -161,6 +161,14 @@ export type JiniusImportResult = {
   errors: string[];
 };
 
+export type PayBillResult = {
+  invoice: Invoice;
+  balance_cents: number | null;
+  jinius: "" | "paid" | "marked_paid" | "mock";
+  jinius_status?: string;
+  warning?: string;
+};
+
 export type SendAllResult = { sent: number; skipped: string[]; errors: string[] };
 export type GoLiveResult = { removed: number; live: boolean };
 

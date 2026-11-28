@@ -67,7 +67,7 @@ export function InvoiceSheet({ form, className }: { form: InvoiceForm; className
         <dd className="text-right tabular-nums">{money(form.NetCents)}</dd>
         {vatRows.map((r) => (
           <div key={r.Label} className="contents">
-            <dt>{r.VATCents === 0 ? r.Label : `VAT ${r.Label}`} on {money(r.BaseCents)}</dt>
+            <dt>{r.Label.endsWith("%") ? `VAT ${r.Label}` : r.Label} on {money(r.BaseCents)}</dt>
             <dd className="text-right tabular-nums">{money(r.VATCents)}</dd>
           </div>
         ))}

@@ -159,3 +159,13 @@ func (s *JiniusSwitch) KnownEmails(ctx context.Context) ([]jinius.PartyEmail, er
 	}
 	return nil, nil
 }
+
+var _ jinius.ManualPayer = (*JiniusSwitch)(nil)
+
+// MarkAsPaid tells the connected Jinius a received invoice was paid; nothing with the mock.
+func (s *JiniusSwitch) MarkAsPaid(ctx context.Context, id string, amount int64, on time.Time, ref string) (string, error) {
+	if c := s.current(ctx); c != nil {
+		return c.MarkAsPaid(ctx, id, amount, on, ref)
+	}
+	return "", nil
+}
