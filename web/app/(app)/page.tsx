@@ -7,7 +7,8 @@ import { StatusBadge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/Table";
 import { getApi } from "@/lib/api";
-import type { DisplayStatus } from "@/lib/api/types";
+import type { DisplayStatus, Estimate } from "@/lib/api/types";
+import { overviewEstimateLine } from "@/lib/estimate";
 import { formatDate, formatMoney } from "@/lib/format";
 import { overviewKpis } from "@/lib/overview";
 
@@ -29,11 +30,17 @@ async function OverviewContent() {
   const api = getApi();
   let data;
   try {
-    data = await Promise.all([api.getDashboard(), api.listInvoices({ direction: "receivable" })]);
+    // The estimate is optional advice: if it fails, the Overview still shows everything else.
+    data = await Promise.all([
+      api.getDashboard(),
+      api.listInvoices({ direction: "receivable" }),
+      api.getEstimate().catch((): Estimate | null => null),
+    ]);
   } catch (error) {
     return apiErrorView(error);
   }
-  const [dashboard, invoices] = data;
+  const [dashboard, invoices, estimate] = data;
+  const estimateLine = estimate ? overviewEstimateLine(estimate) : null;
   const open = invoices.filter((i) => OPEN.includes(i.display_status)).sort((a, b) => a.due_date.localeCompare(b.due_date));
   const kpis = overviewKpis(dashboard);
 
@@ -61,6 +68,15 @@ async function OverviewContent() {
             </Link>
           </p>
         </Card>
+      ) : null}
+
+      {estimateLine ? (
+        <p className="reveal text-sm text-muted" style={step(4)}>
+          {estimateLine}{" "}
+          <Link href="/estimate" className="font-medium text-accent underline underline-offset-4">
+            See the estimate
+          </Link>
+        </p>
       ) : null}
 
       <section aria-labelledby="open-title" className="reveal grid gap-3" style={step(5)}>

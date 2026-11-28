@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { acceptOffer, requestOffer } from "@/app/(app)/actions";
+import { acceptOffer } from "@/app/(app)/actions";
 import { apiErrorView } from "@/components/ErrorPanel";
-import { ForecastChart } from "@/components/ForecastChart";
+import { ForecastView } from "@/components/ForecastView";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardTitle } from "@/components/ui/Card";
-import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/Table";
 import { getApi } from "@/lib/api";
 import type { Offer } from "@/lib/api/types";
+import { EXCLUDE_PARAM, parseExcluded } from "@/lib/categoryFilter";
 import { formatDate, formatMoney, formatMoneyCompact } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Forecast · Kerdos" };
@@ -52,7 +52,8 @@ function OfferPanel({ offer }: { offer: Offer }) {
 }
 
 async function ForecastPageContent({ searchParams }: { searchParams: Promise<Params> }) {
-  const offerId = one((await searchParams).offer);
+  const params = await searchParams;
+  const offerId = one(params.offer);
   const api = getApi();
   let data;
   try {
@@ -73,49 +74,9 @@ async function ForecastPageContent({ searchParams }: { searchParams: Promise<Par
         }
       />
 
-      <Card aria-label="Balance forecast" className="reveal" style={{ "--i": 1 } as React.CSSProperties}>
-        <ForecastChart forecast={forecast} />
-      </Card>
+      <ForecastView forecast={forecast} initialExcluded={parseExcluded(one(params[EXCLUDE_PARAM]))} />
 
-      {offer ? (
-        <OfferPanel offer={offer} />
-      ) : forecast.shortfall ? (
-        <Card className="reveal flex flex-wrap items-center justify-between gap-4 border-danger/40 bg-danger/10" style={{ "--i": 2 } as React.CSSProperties}>
-          <p className="max-w-prose">
-            The balance drops {formatMoneyCompact(forecast.shortfall.shortfall_cents, "EUR")} below zero. You can cover it now.
-          </p>
-          <form action={requestOffer}>
-            <input type="hidden" name="returnTo" value="/forecast" />
-            <Button variant="primary" type="submit">Get {formatMoneyCompact(forecast.shortfall.shortfall_cents, "EUR")} now</Button>
-          </form>
-        </Card>
-      ) : null}
-
-      {forecast.events.length ? (
-        <section aria-labelledby="events-title" className="reveal grid gap-3" style={{ "--i": 3 } as React.CSSProperties}>
-          <h2 id="events-title" className="text-base font-semibold">What the forecast counts</h2>
-          <Table caption="Money expected in and out">
-            <THead>
-              <Tr>
-                <Th>Date</Th>
-                <Th>What</Th>
-                <Th className="text-right">Amount</Th>
-              </Tr>
-            </THead>
-            <TBody>
-              {forecast.events.map((e, i) => (
-                <Tr key={`${e.date}-${i}`}>
-                  <Td className="whitespace-nowrap">{formatDate(e.date)}</Td>
-                  <Th scope="row" className="text-left font-medium normal-case tracking-normal text-foreground">{e.label}</Th>
-                  <Td className={e.amount_cents < 0 ? "whitespace-nowrap text-right text-danger" : "whitespace-nowrap text-right"}>
-                    {formatMoney(e.amount_cents, "EUR")}
-                  </Td>
-                </Tr>
-              ))}
-            </TBody>
-          </Table>
-        </section>
-      ) : null}
+      {offer ? <OfferPanel offer={offer} /> : null}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   Dashboard,
   Debtor,
+  Estimate,
   Forecast,
   ImportResult,
   ImportStatus,
@@ -105,6 +106,7 @@ export function createHttpApi(opts: Options): ApiClient {
     createOffer: () => call<Offer>("POST", "/financing/offers"),
     getOffer: (id) => call<Offer>("GET", `/financing/offers/${enc(id)}`),
     acceptOffer: (id) => call<{ offer: Offer; forecast: Forecast }>("POST", `/financing/offers/${enc(id)}/accept`),
+    getEstimate: (historyMonths) => call<Estimate>("GET", "/estimate", { query: { months: historyMonths } }),
 
     listMessages: async (filter = {}) =>
       (await call<{ messages: Message[] }>("GET", "/messages", { query: filter })).messages,
