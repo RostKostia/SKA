@@ -175,9 +175,9 @@ func Render(inv Invoice) []byte {
 	d.textRight(tr, y, 9.5, false, black, m(inv.NetCents))
 	for _, r := range inv.VATRows {
 		y += 15
-		label := "VAT " + r.Label
-		if r.VATCents == 0 {
-			label = r.Label
+		label := r.Label
+		if strings.HasSuffix(label, "%") {
+			label = "VAT " + label
 		}
 		d.text(tl, y, 9.5, false, black, label+" on "+m(r.BaseCents))
 		d.textRight(tr, y, 9.5, false, black, m(r.VATCents))

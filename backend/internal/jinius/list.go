@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -230,4 +231,28 @@ func EmailFor(known []PartyEmail, p Party) string {
 		}
 	}
 	return ""
+}
+
+// ManualPayer tells Jinius that a received invoice was paid outside Jinius (as its recipient).
+type ManualPayer interface {
+	MarkAsPaid(ctx context.Context, jiniusID string, amountCents int64, on time.Time, reference string) (string, error)
+}
+
+var _ ManualPayer = (*HTTP)(nil)
+
+// MarkAsPaid is POST /v3/invoices/{id}/markAsPaid (recipient): the invoice goes to InReview until
+// its issuer accepts the payment. Returns the invoice's new status.
+func (c *HTTP) MarkAsPaid(ctx context.Context, jiniusID string, amountCents int64, on time.Time, reference string) (string, error) {
+	var d document
+	err := c.do(ctx, http.MethodPost, "/v3/invoices/"+url.PathEscape(jiniusID)+"/markAsPaid", map[string]any{
+		"paymentAmount": money(amountCents), "paymentMethod": "Other", "invoicePaymentDate": day(on),
+		"referenceNumber": reference, "comments": "Paid from Kerdos",
+	}, "", &d)
+	if err != nil {
+		return "", err
+	}
+	if d.Status == "" {
+		return StatusInReview, nil
+	}
+	return string(d.Status), nil
 }

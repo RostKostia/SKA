@@ -53,7 +53,10 @@ type App struct {
 	// JiniusSyncEvery is how often the worker pushes unsent invoices to Jinius and pulls their
 	// status back (KERDOS_JINIUS_SYNC_INTERVAL, 15 minutes). Zero: every worker tick.
 	JiniusSyncEvery time.Duration
-	jiniusLastSync  time.Time
+	// MockPayments (KERDOS_MOCK_PAYMENTS, TEMPORARY, on by default): "Pay now" works on every open
+	// invoice and its result is made up: no Jinius call, no email; only the balance moves.
+	MockPayments   bool
+	jiniusLastSync time.Time
 
 	kick chan struct{}
 }

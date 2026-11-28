@@ -36,6 +36,7 @@ import type {
   JiniusImportResult,
   SendAllResult,
   JiniusSyncResult,
+  PayBillResult,
   NewInvoice,
   SentInvoice,
 } from "./types";
@@ -81,6 +82,8 @@ export interface ApiClient {
   syncJinius(): Promise<JiniusSyncResult>;
   importFromJinius(): Promise<JiniusImportResult>;
   sendAllToJinius(): Promise<SendAllResult>;
+  payBill(id: string): Promise<PayBillResult>;
+  delayBill(id: string): Promise<Invoice>;
   goLive(): Promise<GoLiveResult>;
   listCounterparties(): Promise<Counterparty[]>;
   getCounterpartyTax(id: string): Promise<CounterpartyTax>;

@@ -161,8 +161,8 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
             <input type="hidden" name="returnTo" value={returnTo} />
             <p className="text-muted">
               Deletes the demo&apos;s sample invoices (the mock ones and the sample bills) with their payments, emails and reminders. Your
-              real invoices stay. From then on the mock can&apos;t create invoices, the demo reset and skip-time are off, and invoices need
-              Jinius connected. This can&apos;t be undone.
+              real invoices and the sample balance stay. From then on the mock can&apos;t create invoices, the demo reset and skip-time are off,
+              and invoices need Jinius connected. This can&apos;t be undone.
             </p>
             <label className="flex items-center gap-2">
               <input type="checkbox" name="confirm" value="yes" required className="size-4 accent-[var(--accent)]" />
@@ -263,13 +263,13 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                     </Td>
                   ) : null}
                   <Th scope="row" className="whitespace-nowrap text-left font-medium normal-case tracking-normal text-foreground">
-                    {i.direction === "receivable" ? (
-                      <Link href={`/invoices/${i.id}`} className="underline-offset-4 hover:underline" title="Open the invoice form">
-                        {i.number}
-                      </Link>
-                    ) : (
-                      i.number
-                    )}
+                    <Link
+                      href={i.direction === "receivable" ? `/invoices/${i.id}` : `/invoices/${i.id}/pay`}
+                      className="underline-offset-4 hover:underline"
+                      title="Open the invoice form"
+                    >
+                      {i.number}
+                    </Link>
                   </Th>
                   <Td>
                     <span className="block max-w-56 truncate" title={i.counterparty_name}>{i.counterparty_name}</span>
@@ -331,6 +331,12 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                             <Button type="submit" size="sm">Decline</Button>
                           </form>
                         </>
+                      ) : null}
+                      {/* TEMPORARY: Pay on every open invoice, with mock results (KERDOS_MOCK_PAYMENTS). */}
+                      {OPEN.includes(i.display_status) ? (
+                        <Button asChild size="sm" variant="primary">
+                          <Link href={`/invoices/${i.id}/pay`}>Pay</Link>
+                        </Button>
                       ) : null}
                       {i.direction === "receivable" ? (
                         <Button asChild size="sm">

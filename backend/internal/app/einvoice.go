@@ -215,9 +215,7 @@ func (a *App) loadEinvoice(ctx context.Context, q querier, id string, withPDF bo
 	if err != nil {
 		return einvoice{}, err
 	}
-	if inv.Direction != "receivable" {
-		return einvoice{}, conflict("not_receivable", "only invoices you issue have a printable form")
-	}
+	payable := inv.Direction == "payable" // a supplier's invoice: they are the seller, we the buyer
 	co, err := a.loadCompany(ctx, q)
 	if err != nil {
 		return einvoice{}, err
@@ -342,16 +340,27 @@ func (a *App) loadEinvoice(ctx context.Context, q querier, id string, withPDF bo
 	if jiniusStatus != "" && jiniusStatus != "email_only" {
 		terms = append(terms, "This invoice was also issued as an e-invoice on Jinius.")
 	}
+	sellerForm := invoicepdf.Party{Name: seller.Name, Address: addressLines(co.address, co.postcode, co.city, co.country),
+		VAT: co.vat, TIC: co.taxID, RegNo: co.reg, Email: co.email}
+	buyerForm := invoicepdf.Party{Name: cp.Name, Address: addressLines(cp.Address, cp.Postcode, cp.City, cp.CountryCode),
+		VAT: cp.VATNumber, TIC: cp.TaxID, RegNo: cp.RegNumber, Email: email}
+	if payable {
+		sellerForm, buyerForm = buyerForm, sellerForm
+		payURL, terms = "", []string{"Received from " + cp.Name + ". Due by " + fmtDay(inv.DueDate.Time) + "."}
+		if reference != "" {
+			terms = append(terms, "This invoice was received on Jinius.")
+		}
+	}
 	form := invoicepdf.Invoice{
 		Number: inv.Number, IssueDate: fmtDay(inv.IssueDate.Time), DueDate: fmtDay(inv.DueDate.Time), Status: status,
 		Currency: inv.Currency,
-		Seller: invoicepdf.Party{Name: seller.Name, Address: addressLines(co.address, co.postcode, co.city, co.country),
-			VAT: co.vat, TIC: co.taxID, RegNo: co.reg, Email: co.email},
-		Buyer: invoicepdf.Party{Name: cp.Name, Address: addressLines(cp.Address, cp.Postcode, cp.City, cp.CountryCode),
-			VAT: cp.VATNumber, TIC: cp.TaxID, RegNo: cp.RegNumber, Email: email},
+		Seller:   sellerForm, Buyer: buyerForm,
 		Lines: formLines, VATRows: vatRows, NetCents: inv.AmountCents - inv.VATCents, VATCents: inv.VATCents,
 		TotalCents: inv.AmountCents, PaidCents: inv.PaidCents, Notes: notes, IBAN: co.iban, PayURL: payURL, Reference: reference,
 		Terms: terms,
+	}
+	if payable {
+		form.IBAN = ""
 	}
 	e := einvoice{Form: form, Jinius: jinius.Invoice{
 		ID: inv.ID, Number: inv.Number, ClientName: inv.CounterpartyName, ClientEmail: email, AmountCents: inv.AmountCents,

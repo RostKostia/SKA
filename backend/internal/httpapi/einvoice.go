@@ -108,3 +108,23 @@ func (s *Server) goLive(w http.ResponseWriter, r *http.Request, u app.User) erro
 	writeJSON(w, http.StatusOK, res)
 	return nil
 }
+
+// payBill pays a supplier's invoice: Jinius is told and the money leaves our account.
+func (s *Server) payBill(w http.ResponseWriter, r *http.Request, u app.User) error {
+	res, err := s.App.PayBill(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
+	return nil
+}
+
+// delayBill leaves a supplier's invoice open for later.
+func (s *Server) delayBill(w http.ResponseWriter, r *http.Request, u app.User) error {
+	inv, err := s.App.DelayBill(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, inv)
+	return nil
+}

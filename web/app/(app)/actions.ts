@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { getApi } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import { flash, safePath } from "@/lib/flash";
-import { formatMoneyCompact } from "@/lib/format";
+import { formatMoney, formatMoneyCompact } from "@/lib/format";
 import type { ImportResult, ReminderPreview } from "@/lib/api/types";
 import { previewNotice, toStoredPreview } from "@/lib/importPreview";
 import { ruleFromForm, settingsFromForm } from "@/lib/reminders";
@@ -466,6 +466,33 @@ export async function goLive(data: FormData) {
     if (text(data, "confirm") !== "yes") return { error: "Tick the box to confirm." };
     const res = await getApi().goLive();
     return `Kerdos is live. Removed ${res.removed} sample invoice${res.removed === 1 ? "" : "s"}; invoices now go only through Jinius.`;
+  });
+}
+
+// "Pay now" in the Pay this invoice window: Jinius is told and the money leaves the account.
+export async function payBill(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().payBill(text(data, "invoice_id"));
+    const inv = res.invoice;
+    const parts = [
+      inv.direction === "payable"
+        ? `Paid ${formatMoney(inv.amount_cents, inv.currency)} to ${inv.counterparty_name} for ${inv.number}.`
+        : `${inv.counterparty_name} paid ${formatMoney(inv.amount_cents, inv.currency)} for ${inv.number}.`,
+    ];
+    if (res.balance_cents !== null) parts.push(`Balance now ${formatMoney(res.balance_cents, "EUR")}.`);
+    if (res.jinius === "paid") parts.push("Paid through Jinius OneBank.");
+    if (res.jinius === "mock") parts.push("(Mock payment: Jinius wasn't called.)");
+    if (res.jinius === "marked_paid") parts.push(`Jinius told: marked as paid (${res.jinius_status ?? "InReview"}), waiting for the supplier to confirm.`);
+    if (res.warning) return { error: `${parts.join(" ")} ${res.warning}` };
+    return parts.join(" ");
+  });
+}
+
+// "Delay decision": the invoice stays open in Payable.
+export async function delayBill(data: FormData) {
+  await run(data, async () => {
+    const inv = await getApi().delayBill(text(data, "invoice_id"));
+    return `${inv.number} from ${inv.counterparty_name} stays open: decide later.`;
   });
 }
 

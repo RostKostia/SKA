@@ -20,7 +20,7 @@ func TestOnlyConfirmedFlowsRecordPayments(t *testing.T) {
 	fset := token.NewFileSet()
 	inserters := map[string]bool{}
 	callers := map[string]map[string]bool{}
-	watched := map[string]bool{"recordPayment": true, "settleOneBank": true, "acceptDeclaration": true, "applyJiniusPaid": true}
+	watched := map[string]bool{"recordPayment": true, "settleOneBank": true, "acceptDeclaration": true, "applyJiniusPaid": true, "payOut": true}
 	var forbidden []string
 
 	err := filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
@@ -88,8 +88,9 @@ func TestOnlyConfirmedFlowsRecordPayments(t *testing.T) {
 		t.Errorf("payments are inserted by %q, want only recordPayment", got)
 	}
 	for callee, want := range map[string]string{
-		"recordPayment":     "acceptDeclaration,applyJiniusPaid,settleOneBank",
-		"settleOneBank":     "completeOneBank,skipOneDay",
+		"recordPayment":     "acceptDeclaration,applyJiniusPaid,payOut,settleOneBank",
+		"payOut":            "PayBill",                                // we paid a supplier: the bank debit or the Jinius reference is the evidence
+		"settleOneBank":     "completeOneBank,mockCollect,skipOneDay", // mockCollect: TEMPORARY, KERDOS_MOCK_PAYMENTS
 		"acceptDeclaration": "DecidePaymentDeclaration",
 		"applyJiniusPaid":   "SyncJiniusInvoices,importOne", // both only when Jinius itself reports the payment
 	} {
