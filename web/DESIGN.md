@@ -1,10 +1,10 @@
 # Kerdos design system
 
-A dark navy control room: hairline borders, one bright accent, tabular numerals. Motion only answers something the user did or orients them on arrival. Each rule below carries its reason so new screens stay on-system.
+Light and dark themes (the device's setting by default): hairline borders, one accent, tabular numerals. Motion only answers something the user did or orients them on arrival. Each rule below carries its reason so new screens stay on-system.
 
 ## Tokens
 
-Defined once as plain hex in `app/globals.css` (`:root`) and mapped to Tailwind with `@theme inline`. `tests/contrast.test.ts` reads these values, so change them there and keep text pairs at WCAG AA (4.5:1).
+Defined once as plain hex in `app/globals.css`: `:root` is the light theme and `:root[data-theme="dark"]` the dark one (values below are dark). They are mapped to Tailwind with `@theme inline`. `tests/contrast.test.ts` reads these values, so change them there and keep text pairs at WCAG AA (4.5:1).
 
 | Token | Value | Role |
 |---|---|---|
@@ -17,6 +17,10 @@ Defined once as plain hex in `app/globals.css` (`:root`) and mapped to Tailwind 
 | `--success` `--warning` `--danger` `--info` | green, amber, red, blue | Status only. Never decoration. |
 
 Tailwind names: `bg-background`, `bg-surface`, `text-muted`, `border-border`, `bg-accent`, and so on.
+
+## Themes
+
+The choice is light, dark or system (default). `lib/theme.ts` owns the logic: an inline script in `<head>` (`themeInitScript`) sets `data-theme` before first paint, so the wrong theme never flashes. The choice is kept in `localStorage` (`kerdos-theme`) and, for a signed-in user, saved to their profile (`PUT /api/me/theme`), which wins on another browser. Components use only token colours (`bg-surface`, `text-muted`...), never hex, so both themes work everywhere; `tests/contrast.test.ts` checks every text pair in both.
 
 ## Type
 

@@ -195,10 +195,10 @@ func (a *App) createAndSend(ctx context.Context, u User, counterpartyID string, 
 			desc = fmt.Sprintf("%s and %d more", desc, len(lines)-1)
 		}
 		if err := tx.QueryRowContext(ctx, `INSERT INTO invoices (number, direction, counterparty_id, description, amount_cents,
-				issue_date, due_date, status, source, source_text)
+				issue_date, due_date, status, source, source_text, created_by)
 			VALUES (next_invoice_number(extract(year FROM kerdos_today())::smallint), 'receivable', $1, $2, 1,
-				kerdos_today(), kerdos_today() + $3::int, 'draft', $4, $5)
-			RETURNING id::text`, counterpartyID, desc, terms, source, nullable(sourceText)).Scan(&id); err != nil {
+				kerdos_today(), kerdos_today() + $3::int, 'draft', $4, $5, $6)
+			RETURNING id::text`, counterpartyID, desc, terms, source, nullable(sourceText), nullable(u.ID)).Scan(&id); err != nil {
 			if sqlState(err) == "23503" {
 				return notFound("counterparty")
 			}

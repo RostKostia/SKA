@@ -56,6 +56,10 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/auth/logout-everywhere", s.logOutEverywhere)
 	route("GET /api/me", s.me)
 	route("PATCH /api/me", s.updateMe)
+	route("PUT /api/me/theme", s.setTheme)
+	route("GET /api/me/jinius", s.getJinius)
+	route("PUT /api/me/jinius", s.connectJinius)
+	route("DELETE /api/me/jinius", s.disconnectJinius)
 	route("POST /api/me/password", s.changePassword)
 	route("POST /api/me/google/link", s.linkGoogle)
 	route("DELETE /api/me/google", s.unlinkGoogle)
@@ -78,13 +82,18 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/imports/csv/template", ownerOnly(s.csvTemplate))
 
 	route("GET /api/dashboard", s.dashboard)
-	route("GET /api/chat", s.listChat)
-	route("POST /api/chat", s.postChat)
+	route("POST /api/invoices/{id}/campaign", s.openCampaign)
+	route("GET /api/campaigns/{id}/chat", s.listCampaignChat)
+	route("POST /api/campaigns/{id}/chat", s.postCampaignChat)
 	route("GET /api/invoices", s.listInvoices)
 	route("POST /api/invoices", s.createInvoice)
 	route("GET /api/invoices/{id}", s.getInvoice)
 	route("POST /api/invoices/{id}/remind", s.remindInvoice)
 	route("POST /api/invoices/{id}/cancel", s.cancelInvoice)
+	route("GET /api/payment-declarations", s.listPaymentDeclarations)
+	route("POST /api/payment-declarations/{id}/accept", s.decidePaymentDeclaration(true))
+	route("POST /api/payment-declarations/{id}/decline", s.decidePaymentDeclaration(false))
+	route("GET /api/payment-suggestions", s.listPaymentSuggestions)
 	route("GET /api/counterparties", s.listCounterparties)
 	route("POST /api/counterparties", s.createCounterparty)
 	route("GET /api/debtors", s.debtors)
@@ -95,6 +104,16 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/messages", s.listMessages)
 	route("POST /api/messages/{id}/retry", s.retryMessage)
 	route("GET /api/reminders/settings", s.reminderSettings)
+	route("GET /api/reminders/mine", s.myReminders)
+	route("PUT /api/reminders/mine", s.saveMyReminders)
+	route("PUT /api/reminders/templates", s.saveReminderTemplate)
+	route("DELETE /api/reminders/templates", s.resetReminderTemplate)
+	route("POST /api/reminders/preview", s.previewReminder)
+	route("POST /api/reminders/test", s.testReminder)
+	route("GET /api/reminders/schedule", s.reminderSchedule)
+	route("POST /api/reminders/apply", s.applyReminders)
+	route("PUT /api/invoices/{id}/reminders", s.saveInvoiceReminder)
+	route("DELETE /api/invoices/{id}/reminders", s.resetInvoiceReminder)
 	route("POST /api/demo/skip", s.skip)
 	route("POST /api/bank/connect", s.bankConnect)
 	route("POST /api/bank/sync", s.bankSync)
@@ -110,6 +129,9 @@ func (s *Server) Handler() http.Handler {
 	// Public: the client's pay page and the browser coming back from 1Bank.
 	mux.HandleFunc("GET /api/pay/{token}", s.public(s.getPay))
 	mux.HandleFunc("POST /api/pay/{token}", s.public(s.postPay))
+	mux.HandleFunc("POST /api/pay/{token}/declare", s.public(s.postDeclare))
+	mux.HandleFunc("GET /api/unsubscribe/{token}", s.public(s.getUnsubscribe))
+	mux.HandleFunc("POST /api/unsubscribe/{token}", s.public(s.postUnsubscribe))
 	mux.HandleFunc("GET /api/bank/callback", s.bankCallback)
 
 	if s.MockupDir != "" {
@@ -232,8 +254,17 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ app.User) e
 	return nil
 }
 
-func (s *Server) listChat(w http.ResponseWriter, r *http.Request, _ app.User) error {
-	msgs, err := s.App.ListChat(r.Context(), intQuery(r, "limit", 100))
+func (s *Server) openCampaign(w http.ResponseWriter, r *http.Request, u app.User) error {
+	c, created, err := s.App.OpenCampaign(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"campaign": c, "created": created})
+	return nil
+}
+
+func (s *Server) listCampaignChat(w http.ResponseWriter, r *http.Request, _ app.User) error {
+	msgs, err := s.App.ListCampaignChat(r.Context(), r.PathValue("id"), intQuery(r, "limit", 100))
 	if err != nil {
 		return err
 	}
@@ -241,14 +272,14 @@ func (s *Server) listChat(w http.ResponseWriter, r *http.Request, _ app.User) er
 	return nil
 }
 
-func (s *Server) postChat(w http.ResponseWriter, r *http.Request, u app.User) error {
+func (s *Server) postCampaignChat(w http.ResponseWriter, r *http.Request, u app.User) error {
 	var in struct {
 		Text string `json:"text"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	msgs, err := s.App.Chat(r.Context(), u, in.Text)
+	msgs, err := s.App.CampaignChat(r.Context(), u, r.PathValue("id"), in.Text)
 	if err != nil {
 		return err
 	}

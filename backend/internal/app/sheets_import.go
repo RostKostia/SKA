@@ -10,8 +10,8 @@ package app
 //            token stands for (the sheet or Kerdos changed), nothing happens; otherwise every
 //            row goes in, or none does.
 //
-// Nothing is emailed: payments go straight into the payments table (the settle trigger marks
-// invoices paid and cancels their queued reminders), never through the pay page.
+// Nothing is emailed. Payments are not imported: an invoice is paid only through the confirmed
+// flows in payments.go.
 
 import (
 	"context"
@@ -92,7 +92,7 @@ var importHelp = []string{
 	"2. Ask Kerdos for a preview. It writes what it would do in each row's Kerdos result cell: Will add, Will update, No change, Skipped or Error. Nothing changes in Kerdos yet.",
 	"3. Fix any row marked Error, preview again, then apply. Apply imports every row or none.",
 	"Clients & suppliers are matched by name. Filled-in cells update an existing one; empty cells leave it as it is.",
-	"Payments are for invoices already in Kerdos, found by invoice number. A payment can't be more than is still owed, or dated after today. No email is sent to anyone.",
+	"Payments can't be imported: an invoice is paid only when the client confirms it, through Jinius or by accepting their \"I paid\". Leave this tab empty.",
 	"Cash flows are money in or out that isn't an invoice: rent, salaries, a deposit. Kerdos counts them in the cash forecast.",
 	"Type dates like 28/11/2026 and amounts in euros, like 1500 or 1,500.00.",
 	"Importing the same rows again is safe: rows already in Kerdos are skipped.",
@@ -216,7 +216,6 @@ type importOp struct {
 	Action  string    `json:"action"` // add, update, unchanged, skip, error; blank rows are left out
 	Message string    `json:"message,omitempty"`
 	Client  *clientOp `json:"client,omitempty"`
-	Payment *payOp    `json:"payment,omitempty"`
 	Cash    *cashOp   `json:"cash,omitempty"`
 }
 
@@ -227,10 +226,6 @@ type clientOp struct {
 	Changed                         []string `json:",omitempty"`
 }
 
-type payOp struct {
-	InvoiceID, Number, Date, Method, Ref string
-	Cents                                int64
-}
 
 type cashOp struct {
 	Label, Dir, Category, Next, Until, Repeats string
@@ -420,113 +415,15 @@ func (a *App) planClients(ctx context.Context, q querier, values [][]any, result
 	return ops, nil
 }
 
+// An invoice is paid only when the other side confirms it (Jinius payment, an accepted "I paid"),
+// never on the owner's say-so, so a Payments row is always an error.
 func (a *App) planPayments(ctx context.Context, q querier, values [][]any, resultCol int, get func([]any, string) any, today time.Time, ops []importOp) ([]importOp, error) {
-	owed := map[string]int64{} // running outstanding per invoice, as earlier rows pay it
 	for i := 1; i < len(values); i++ {
-		row := values[i]
-		if blankRow(row, resultCol) {
+		if blankRow(values[i], resultCol) {
 			continue
 		}
-		op := importOp{Tab: importPaymentsTab, Row: i + 1}
-		number := strings.TrimSpace(cellText(get(row, "Invoice")))
-		party := strings.TrimSpace(cellText(get(row, "Client or supplier")))
-		ref := strings.TrimSpace(cellText(get(row, "Reference")))
-		var problems []string
-		day, okDate := cellDate(get(row, "Date"))
-		switch {
-		case !okDate:
-			problems = append(problems, "Date is missing or not a date (type it like 28/11/2026)")
-		case day.After(today):
-			problems = append(problems, "Date is after today")
-		}
-		cents, okAmount := cellCents(get(row, "Amount"))
-		if !okAmount {
-			problems = append(problems, "Amount is missing or not an amount in euros")
-		}
-		method := "bank_transfer"
-		switch m := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(cellText(get(row, "Method")), "_", " "))); m {
-		case "", "bank transfer", "transfer", "bank":
-		case "cash":
-			method = "cash"
-		case "other", "card", "cheque", "check":
-			method = "other"
-		default:
-			problems = append(problems, "Method must be bank transfer, cash or other")
-		}
-		var inv struct {
-			id, number, status, party string
-			outstanding               int64
-			issued                    time.Time
-		}
-		if number == "" {
-			problems = append(problems, "Invoice is missing")
-		} else {
-			rows, err := q.QueryContext(ctx, `SELECT o.id::text, o.number, o.status, o.outstanding_cents, o.counterparty_name, o.issue_date
-				FROM invoice_overview o WHERE lower(o.number) = lower($1) AND ($2 = '' OR lower(o.counterparty_name) = lower($2))
-				ORDER BY o.direction DESC`, number, party)
-			if err != nil {
-				return nil, err
-			}
-			n := 0
-			for rows.Next() {
-				n++
-				if err := rows.Scan(&inv.id, &inv.number, &inv.status, &inv.outstanding, &inv.party, &inv.issued); err != nil {
-					rows.Close()
-					return nil, err
-				}
-			}
-			rows.Close()
-			if err := rows.Err(); err != nil {
-				return nil, err
-			}
-			switch {
-			case n == 0 && party != "":
-				problems = append(problems, fmt.Sprintf("No invoice %s from or to %s in Kerdos", number, party))
-			case n == 0:
-				problems = append(problems, fmt.Sprintf("No invoice %s in Kerdos", number))
-			case n > 1:
-				problems = append(problems, fmt.Sprintf("Several invoices are numbered %s: fill in Client or supplier", number))
-			case inv.status == "draft":
-				problems = append(problems, inv.number+" hasn't been sent yet")
-			case inv.status == "cancelled":
-				problems = append(problems, inv.number+" is cancelled")
-			case okDate && day.Before(inv.issued):
-				problems = append(problems, "Date is before "+inv.number+" was issued ("+inv.issued.Format("02/01/2006")+")")
-			}
-		}
-		if len(problems) > 0 {
-			op.Action, op.Message = "error", strings.Join(problems, "; ")
-			ops = append(ops, op)
-			continue
-		}
-		p := payOp{InvoiceID: inv.id, Number: inv.number, Date: day.Format(time.DateOnly), Method: method, Ref: ref, Cents: cents}
-		var exists bool
-		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM payments WHERE invoice_id = $1 AND received_on = $2
-			AND amount_cents = $3 AND coalesce(external_id, '') = $4)`, p.InvoiceID, p.Date, p.Cents, p.Ref).Scan(&exists); err != nil {
-			return nil, err
-		}
-		if exists {
-			op.Action, op.Message = "skip", "already in Kerdos"
-			ops = append(ops, op)
-			continue
-		}
-		left, seen := owed[inv.id]
-		if !seen {
-			left = inv.outstanding
-		}
-		if cents > left {
-			op.Action = "error"
-			if left == 0 {
-				op.Message = inv.number + " is already paid in full"
-			} else {
-				op.Message = fmt.Sprintf("More than the %s still owed on %s", money.Format(left), inv.number)
-			}
-			ops = append(ops, op)
-			continue
-		}
-		owed[inv.id] = left - cents
-		op.Action, op.Payment, op.Message = "add", &p, fmt.Sprintf("%s on %s", money.Format(cents), inv.number)
-		ops = append(ops, op)
+		ops = append(ops, importOp{Tab: importPaymentsTab, Row: i + 1, Action: "error",
+			Message: "Payments can't be imported: an invoice is paid only when the client confirms it (through Jinius, or by accepting their \"I paid\")"})
 	}
 	return ops, nil
 }
@@ -940,11 +837,6 @@ func (a *App) applyOp(ctx context.Context, tx *sql.Tx, op importOp) error {
 			tax_id = coalesce($4, tax_id), language = coalesce($5, language),
 			aliases = aliases || ARRAY(SELECT jsonb_array_elements_text($6::jsonb)), updated_at = now() WHERE id = $1`,
 			c.ID, nullable(c.Email), nullable(c.Phone), nullable(c.TaxID), nullable(c.Lang), jsonArg(aliases))
-		return err
-	case op.Payment != nil:
-		p := op.Payment
-		_, err := tx.ExecContext(ctx, `INSERT INTO payments (invoice_id, amount_cents, received_on, method, external_id) VALUES ($1, $2, $3, $4, $5)`,
-			p.InvoiceID, p.Cents, p.Date, p.Method, nullable(p.Ref))
 		return err
 	case op.Cash != nil:
 		c := op.Cash

@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/RostKostia/SKA/backend/internal/jinius"
 	"github.com/RostKostia/SKA/backend/internal/money"
 )
 
@@ -174,13 +175,20 @@ func (a *App) skipOneDay(ctx context.Context) (DayReport, error) {
 		}
 		rows.Close()
 		for _, b := range bills {
+			// The user pays the bill through Jinius OneBank; it counts only once Jinius says it completed.
+			p, err := a.Deliverer.CreatePayment(ctx, b.id)
+			if err != nil {
+				return err
+			}
+			if p.State != jinius.PaymentCompleted {
+				continue
+			}
 			var txID string
 			if err := tx.QueryRowContext(ctx, `INSERT INTO bank_transactions (bank_account_id, boc_transaction_id, booked_date, dc_ind, amount_cents, description)
 				VALUES ($1, $2, $3::date, 'debit', $4, $5) RETURNING id::text`, acct, "sim-bill-"+b.id, day, -b.amount, b.label).Scan(&txID); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO payments (invoice_id, amount_cents, method, bank_transaction_id, provider)
-				VALUES ($1, $2, 'bank_transfer', $3, 'mock')`, b.id, b.amount, txID); err != nil {
+			if _, err := a.settleOneBank(ctx, tx, b.id, p, b.amount, txID); err != nil {
 				return err
 			}
 			delta -= b.amount

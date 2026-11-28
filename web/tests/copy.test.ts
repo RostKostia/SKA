@@ -67,7 +67,7 @@ describe("copy and leftovers", () => {
   });
 
   it("lets long unbroken text wrap in chat bubbles and reminder templates", () => {
-    for (const page of [["app", "(app)", "chat", "page.tsx"], ["app", "(app)", "reminders", "page.tsx"]]) {
+    for (const page of [["components", "chat", "CampaignChat.tsx"], ["components", "reminders", "TemplateEditor.tsx"]]) {
       expect(text(join(root, ...page))).toContain("[overflow-wrap:anywhere]");
     }
   });

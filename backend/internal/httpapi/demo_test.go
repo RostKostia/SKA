@@ -114,6 +114,7 @@ func TestDemoStory(t *testing.T) {
 	ctx := context.Background()
 
 	c.do("POST", "/api/demo/reset", nil, 200, nil)
+	chatPath := campaignChatPath(t, c.do, db)
 
 	// ---- Day 0: the warning is already there.
 	var f app.Forecast
@@ -127,7 +128,7 @@ func TestDemoStory(t *testing.T) {
 
 	// ---- "Invoice Kostas €120": sent at once, with a payment link and an email.
 	var r chatReply
-	c.do("POST", "/api/chat", map[string]string{"text": "Invoice Kostas €120"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Invoice Kostas €120"}, 200, &r)
 	text, card, inv := r.last()
 	if card["type"] != "invoice" || inv == nil {
 		t.Fatalf("chat reply: %q %v", text, card)
@@ -153,7 +154,7 @@ func TestDemoStory(t *testing.T) {
 	}
 
 	// The same command without an amount asks instead of guessing.
-	c.do("POST", "/api/chat", map[string]string{"text": "Invoice Kostas"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Invoice Kostas"}, 200, &r)
 	if text, _, _ := r.last(); !strings.Contains(text, "How much") {
 		t.Errorf("missing amount reply %q", text)
 	}
@@ -250,16 +251,16 @@ func TestDemoStory(t *testing.T) {
 	}
 
 	// ---- A new client: Kerdos asks for the email, then sends.
-	c.do("POST", "/api/chat", map[string]string{"text": "Invoice Nikos 2 hours at €30"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Invoice Nikos 2 hours at €30"}, 200, &r)
 	if text, card, _ := r.last(); card["type"] != "need_details" || !strings.Contains(text, "email") {
 		t.Fatalf("new client reply: %q %v", text, card)
 	}
-	c.do("POST", "/api/chat", map[string]string{"text": "nikos@example.com"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "nikos@example.com"}, 200, &r)
 	_, card, inv = r.last()
 	if card["type"] != "invoice" || inv == nil || inv.AmountCents != 6000 || inv.CounterpartyName != "Nikos" || inv.Status != "sent" {
 		t.Fatalf("after giving the email: %v %+v", card, inv)
 	}
-	c.do("POST", "/api/chat", map[string]string{"text": "Who owes me?"}, 200, &r)
+	c.do("POST", chatPath, map[string]string{"text": "Who owes me?"}, 200, &r)
 	if text, _, _ := r.last(); !strings.Contains(text, "Nikos owes €60") {
 		t.Errorf("debtors reply %q", text)
 	}
@@ -271,12 +272,12 @@ func TestDemoStory(t *testing.T) {
 		t.Errorf("dashboard: offset %d owed %d", dash.ClockOffsetDays, dash.OwedCents)
 	}
 	var chat struct{ Messages []app.ChatMessage }
-	c.do("GET", "/api/chat", nil, 200, &chat)
-	if len(chat.Messages) < 15 {
+	c.do("GET", chatPath, nil, 200, &chat)
+	if len(chat.Messages) < 10 {
 		t.Errorf("chat history has %d messages", len(chat.Messages))
 	}
 	c.do("GET", "/api/invoices/not-a-uuid", nil, 404, nil)
-	c.do("POST", "/api/chat", map[string]string{"text": "   "}, 400, nil)
+	c.do("POST", chatPath, map[string]string{"text": "   "}, 400, nil)
 	c.do("GET", "/api/reminders/settings", nil, 200, nil)
 	c.do("POST", "/api/bank/connect", nil, 409, nil) // mock bank
 	c.do("GET", "/api/nope", nil, 404, nil)

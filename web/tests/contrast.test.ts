@@ -3,9 +3,17 @@ import { describe, expect, it } from "vitest";
 
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-function token(name: string): string {
-  const match = css.match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})\\b`));
-  if (!match) throw new Error(`Token ${name} is not defined as a 6-digit hex in globals.css`);
+// Each theme's tokens live in one block: light in :root, dark in :root[data-theme="dark"].
+const BLOCKS = {
+  light: /:root\s*\{([^}]*)\}/,
+  dark: /:root\[data-theme="dark"\]\s*\{([^}]*)\}/,
+} as const;
+
+function token(theme: keyof typeof BLOCKS, name: string): string {
+  const block = css.match(BLOCKS[theme]);
+  if (!block) throw new Error(`No ${theme} token block in globals.css`);
+  const match = block[1].match(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})\\b`));
+  if (!match) throw new Error(`Token ${name} is not defined as a 6-digit hex in the ${theme} theme`);
   return match[1];
 }
 
@@ -21,7 +29,7 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-// Text on its background must meet WCAG AA for body text.
+// Text on its background must meet WCAG AA for body text, in both themes.
 const PAIRS: [string, string][] = [
   ["--foreground", "--background"],
   ["--foreground", "--surface"],
@@ -37,8 +45,8 @@ const PAIRS: [string, string][] = [
   ["--info", "--surface"],
 ];
 
-describe("design tokens", () => {
+describe.each(["light", "dark"] as const)("%s theme tokens", (theme) => {
   it.each(PAIRS)("%s on %s has at least 4.5:1 contrast", (fg, bg) => {
-    expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token(theme, fg), token(theme, bg))).toBeGreaterThanOrEqual(4.5);
   });
 });

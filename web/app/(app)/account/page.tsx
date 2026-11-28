@@ -4,6 +4,7 @@ import { Suspense, type CSSProperties } from "react";
 import { changePassword, linkGoogle, signOut, signOutEverywhere, unlinkGoogle, updateProfile } from "@/app/(app)/actions";
 import { Field } from "@/components/AuthCard";
 import { apiErrorView } from "@/components/ErrorPanel";
+import { JiniusCard } from "@/components/JiniusCard";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -20,6 +21,9 @@ import { IMPORT_PREVIEW_COOKIE } from "@/lib/session";
 import { SheetsCard } from "./SheetsCard";
 
 export const metadata: Metadata = { title: "Account · Kerdos" };
+
+// Behind the session-reading shell, so this page blocks on the server instead of prerendering instantly.
+export const instant = false;
 
 const step = (i: number) => ({ "--i": i }) as CSSProperties;
 
@@ -162,6 +166,9 @@ async function AccountPageContent() {
         </CardContent>
       </Card>
 
+      <Suspense fallback={null}>
+        <JiniusCard returnTo="/account" className="reveal" style={step(5)} />
+      </Suspense>
       {owner ? <SheetsCard style={step(5)} sheets={sheets} imports={imports} problem={sheetsProblem} preview={preview} /> : null}
 
       {accounts ? (

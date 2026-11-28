@@ -10,6 +10,7 @@ import (
 
 	"github.com/RostKostia/SKA/backend/internal/mail"
 	"github.com/RostKostia/SKA/backend/internal/money"
+	"github.com/RostKostia/SKA/backend/internal/remind"
 )
 
 // Message is a row of outbound_messages: every email Kerdos sends or will send.
@@ -97,15 +98,21 @@ type msgSpec struct {
 // queueMessage renders the template for spec and queues the email. It returns "" when the
 // dedupe key (or the one-live-reminder-number rule) says it was already queued or sent.
 func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, error) {
-	var number, client, email, lang, link, company string
+	var number, client, email, lang, link, company, optToken, currency string
 	var outstanding, amount, daysOverdue int64
 	var due time.Time
+	var optedOut bool
 	err := q.QueryRowContext(ctx, `SELECT o.number, o.counterparty_name, coalesce(c.email, ''), coalesce(c.language, co.language),
-			o.outstanding_cents, o.amount_cents, o.due_date, o.days_overdue, coalesce(o.payment_link_url, ''), co.name
+			o.outstanding_cents, o.amount_cents, o.due_date, o.days_overdue, coalesce(o.payment_link_url, ''), co.name,
+			coalesce(c.optout_token, ''), o.currency::text, c.reminders_opted_out_at IS NOT NULL
 		FROM invoice_overview o JOIN counterparties c ON c.id = o.counterparty_id CROSS JOIN company co WHERE o.id = $1`, s.InvoiceID).
-		Scan(&number, &client, &email, &lang, &outstanding, &amount, &due, &daysOverdue, &link, &company)
+		Scan(&number, &client, &email, &lang, &outstanding, &amount, &due, &daysOverdue, &link, &company, &optToken, &currency, &optedOut)
 	if err != nil {
 		return "", err
+	}
+	reminder := s.Kind == "upcoming" || s.Kind == "overdue"
+	if reminder && optedOut {
+		return "", conflict("opted_out", client+" opted out of reminders")
 	}
 	if email == "" {
 		return "", conflict("no_email", client+" has no email address")
@@ -131,6 +138,25 @@ func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, e
 		return "", err
 	}
 	subject, body = render(subject, vars), render(body, vars)
+	if reminder {
+		// The user's own wording (the invoice's, else its owner's) replaces the company template.
+		cs, cb, custom, err := a.customReminderText(ctx, q, s.InvoiceID, s.Kind, s.Tone)
+		if err != nil {
+			return "", err
+		}
+		if custom {
+			v := map[string]string{"customerName": client, "invoiceNumber": number, "amount": plainAmount(shown), "currency": currency,
+				"dueDate": longDate(due), "daysOverdue": strconv.FormatInt(daysOverdue, 10)}
+			subject, body = remind.Render(cs, v), remind.Render(cb, v)
+			if link != "" {
+				body += "\n\nPay online: " + link
+			}
+		}
+		// Every reminder says how to stop them.
+		if optToken != "" {
+			body += "\n\nDon't want these reminders? Opt out: " + a.PublicURL + "/unsubscribe/" + optToken
+		}
+	}
 	var seq, tone any
 	if s.Kind == "overdue" {
 		seq, tone = s.Sequence, s.Tone
@@ -240,10 +266,11 @@ func (a *App) staleReason(ctx context.Context, q querier, kind, invoiceID, invit
 		return "", nil
 	}
 	var status string
-	var financed bool
+	var financed, optedOut bool
 	var outstanding int64
-	err := q.QueryRowContext(ctx, `SELECT status, is_financed, outstanding_cents FROM invoice_overview WHERE id = $1`, invoiceID).
-		Scan(&status, &financed, &outstanding)
+	err := q.QueryRowContext(ctx, `SELECT o.status, o.is_financed, o.outstanding_cents, c.reminders_opted_out_at IS NOT NULL
+		FROM invoice_overview o JOIN counterparties c ON c.id = o.counterparty_id WHERE o.id = $1`, invoiceID).
+		Scan(&status, &financed, &outstanding, &optedOut)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "the invoice no longer exists", nil
 	}
@@ -259,6 +286,8 @@ func (a *App) staleReason(ctx context.Context, q querier, kind, invoiceID, invit
 		return "the invoice is paid", nil
 	case financed:
 		return "the invoice is financed, so it isn't chased", nil
+	case optedOut:
+		return "the client opted out of reminders", nil
 	}
 	return "", nil
 }
@@ -315,6 +344,12 @@ func (a *App) Run(ctx context.Context, every time.Duration) {
 	for {
 		if _, err := a.QueueDueReminders(ctx); err != nil && ctx.Err() == nil {
 			a.Log.Error("queue reminders", "err", err)
+		}
+		if _, err := a.SettlePendingPayments(ctx); err != nil && ctx.Err() == nil {
+			a.Log.Error("settle pending payments", "err", err)
+		}
+		if _, err := a.SyncJiniusInvoices(ctx); err != nil && ctx.Err() == nil {
+			a.Log.Error("sync Jinius invoices", "err", err)
 		}
 		if _, err := a.SendQueued(ctx); err != nil && ctx.Err() == nil {
 			a.Log.Error("send emails", "err", err)

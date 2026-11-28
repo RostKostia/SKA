@@ -1,9 +1,5 @@
-import type { Metadata } from "next";
-import { Suspense } from "react";
-import { acceptOffer, sendChat } from "@/app/(app)/actions";
+import { acceptOffer, sendCampaignChat } from "@/app/(app)/actions";
 import { apiErrorView } from "@/components/ErrorPanel";
-import { PageFallback } from "@/components/PageFallback";
-import { PageHeader } from "@/components/PageHeader";
 import { ScrollToEnd } from "@/components/ScrollToEnd";
 import { StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -13,15 +9,16 @@ import type { ChatMessage, Invoice } from "@/lib/api/types";
 import { formatDate, formatMoney, formatMoneyCompact } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Chat · Kerdos" };
+const EXAMPLES = ["Remind now", "Will I go negative?", "Show outstanding receivables"];
 
-const EXAMPLES = ["Invoice Kostas €120", "Show outstanding receivables", "Will I go negative?"];
+type Where = { campaignId: string; returnTo: string };
 
-function SendKey({ text, variant }: { text: string; variant?: "primary" }) {
+function SendKey({ text, variant, where }: { text: string; variant?: "primary"; where: Where }) {
   return (
-    <form action={sendChat}>
+    <form action={sendCampaignChat}>
+      <input type="hidden" name="campaignId" value={where.campaignId} />
       <input type="hidden" name="text" value={text} />
-      <input type="hidden" name="returnTo" value="/chat" />
+      <input type="hidden" name="returnTo" value={where.returnTo} />
       <Button type="submit" variant={variant} size="sm">{text}</Button>
     </form>
   );
@@ -42,39 +39,42 @@ function InvoiceCard({ invoice }: { invoice: Invoice }) {
 }
 
 // What the backend asks the UI to draw under a message.
-function MessageCard({ message }: { message: ChatMessage }) {
+function MessageCard({ message, where }: { message: ChatMessage; where: Where }) {
   const card = message.card;
   if (message.invoice) return <InvoiceCard invoice={message.invoice} />;
   if (!card) return null;
   if (card.type === "warning" && card.shortfall_cents) {
-    return <SendKey text={`Get ${formatMoneyCompact(card.shortfall_cents, "EUR")} now`} variant="primary" />;
+    return <SendKey text={`Get ${formatMoneyCompact(card.shortfall_cents, "EUR")} now`} variant="primary" where={where} />;
   }
   if (card.type === "offer" && card.offer_id) {
     return (
       <form action={acceptOffer}>
         <input type="hidden" name="id" value={card.offer_id} />
-        <input type="hidden" name="returnTo" value="/chat" />
+        <input type="hidden" name="returnTo" value={where.returnTo} />
         <Button type="submit" variant="primary" size="sm">Accept {formatMoneyCompact(card.amount_cents ?? 0, "EUR")}</Button>
       </form>
     );
   }
   if (card.type === "suggestions" && card.chips?.length) {
-    return <div className="flex flex-wrap gap-2">{card.chips.map((chip) => <SendKey key={chip} text={chip} />)}</div>;
+    return <div className="flex flex-wrap gap-2">{card.chips.map((chip) => <SendKey key={chip} text={chip} where={where} />)}</div>;
   }
   return null;
 }
 
-async function ChatPageContent() {
+// One campaign's chat: its messages, a few things to try and the box to type in. Each campaign has a
+// chat of its own, so this shows only what was said about this invoice. returnTo is the page to come
+// back to after sending, so the same component works in the invoices side panel and on its own page.
+export async function CampaignChat({ campaignId, returnTo }: Where) {
   let messages;
   try {
-    messages = await getApi().listChat();
+    messages = await getApi().listCampaignChat(campaignId);
   } catch (error) {
     return apiErrorView(error);
   }
+  const where = { campaignId, returnTo };
 
   return (
-    <div className="mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
-      <PageHeader title="Chat" description="Tell Kerdos what to do, or try one of the examples below." />
+    <div className="grid gap-4">
       {messages.length > 0 ? (
         <ol className="grid list-none gap-3 p-0" aria-label="Conversation">
           {messages.map((m) =>
@@ -89,7 +89,7 @@ async function ChatPageContent() {
                   )}
                 >
                   <p className="whitespace-pre-line [overflow-wrap:anywhere]">{m.text}</p>
-                  <MessageCard message={m} />
+                  <MessageCard message={m} where={where} />
                 </div>
               </li>
             ),
@@ -97,25 +97,18 @@ async function ChatPageContent() {
         </ol>
       ) : null}
       <ScrollToEnd count={messages.length} />
-      <div className="sticky bottom-0 -mx-4 grid gap-3 bg-background/90 px-4 pb-4 pt-3 backdrop-blur md:-mx-8 md:px-8">
+      <div className="sticky bottom-0 grid gap-3 bg-background/90 pb-4 pt-3 backdrop-blur">
         <div className="flex flex-wrap gap-2">
-          {EXAMPLES.map((example) => <SendKey key={example} text={example} />)}
+          {EXAMPLES.map((example) => <SendKey key={example} text={example} where={where} />)}
         </div>
-        <form action={sendChat} className="flex gap-3">
-          <input type="hidden" name="returnTo" value="/chat" />
-          <label htmlFor="chat-text" className="sr-only">Message Kerdos</label>
-          <Input id="chat-text" name="text" placeholder="Invoice Kostas, 3 hours at €40" autoComplete="off" required />
+        <form action={sendCampaignChat} className="flex gap-3">
+          <input type="hidden" name="campaignId" value={campaignId} />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <label htmlFor={`chat-text-${campaignId}`} className="sr-only">Message Kerdos</label>
+          <Input id={`chat-text-${campaignId}`} name="text" placeholder="Remind now, or ask about this invoice" autoComplete="off" required />
           <Button variant="primary" type="submit">Send</Button>
         </form>
       </div>
     </div>
-  );
-}
-
-export default function ChatPage() {
-  return (
-    <Suspense fallback={<PageFallback />}>
-      <ChatPageContent />
-    </Suspense>
   );
 }

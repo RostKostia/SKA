@@ -24,7 +24,8 @@ The API reads `.env` from `backend/` or the repo root. Real environment variable
 ```sh
 curl -X POST localhost:8080/api/demo/reset                         # same story every rehearsal
 curl localhost:8080/api/forecast                                    # "In 12 days you'll be €800 negative."
-curl -X POST localhost:8080/api/chat -d '{"text":"Invoice Kostas €120"}'
+# first open an invoice's campaign (its chat): curl -X POST localhost:8080/api/invoices/<id>/campaign   (then post to /api/campaigns/<campaign id>/chat)
+curl -X POST localhost:8080/api/campaigns/<campaign id>/chat -d '{"text":"Remind now"}'
 curl -X POST localhost:8080/api/demo/skip -d '{"days":3}'           # deposit arrives, Andreas gets a firm reminder
 curl -X POST localhost:8080/api/financing/offers                    # €800 against Kostas, Elena and Andreas
 curl -X POST localhost:8080/api/financing/offers/<offer id>/accept  # the warning clears
@@ -53,8 +54,10 @@ On Windows PowerShell, see [Windows (PowerShell)](../project-description.md#wind
 | `KERDOS_BANK` | `mock` | `boc` uses the BoC sandbox, with the `BOC_*` settings below |
 | `BOC_BASE_URL`, `BOC_CLIENT_ID`, `BOC_CLIENT_SECRET`, `BOC_REDIRECT_URI` | sandbox URL | `BOC_REDIRECT_URI` must be `http://localhost:8080/api/bank/callback`, registered exactly like that on the BoC portal |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | "Continue with Google". Empty means email and password only |
+| `JINIUS_BASE_URL` | `https://api.integration.platform.cy` | Jinius's integration environment |
+| `JINIUS_PRODUCTION_URL` | empty | Jinius's production API address. The integration guide does not publish it, so production can be chosen only when this is set |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8080/api/auth/google/callback` | Must be listed exactly like that under the Google client's authorized redirect URIs |
-| `KERDOS_TOKEN_KEY` | empty | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the stored Google Drive access. Empty means no export to Google Sheets. Changing it means each owner connects Google Drive again |
+| `KERDOS_TOKEN_KEY` | empty | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the stored Google Drive access and each user's Jinius client secret. Empty means no export to Google Sheets and nobody can connect a Jinius account. Changing it means each owner connects Google Drive again |
 
 ## Endpoints
 
@@ -86,7 +89,8 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `POST /api/imports/csv/preview {content}` · `POST /api/imports/csv/apply {content, preview_token}` | **Owner only.** The same import from a CSV file, without Google. The first row says what the file holds. Apply imports only if the content still gives the preview's plan |
 | `GET /api/imports/csv/template?kind=clients\|payments\|cashflows` | **Owner only.** An empty import file: just the column names |
 | `GET /api/dashboard` | Side panel: balance, forecast headline and points, who owes what, action plan |
-| `GET /api/chat` · `POST /api/chat {text}` | Chat history; send a message. Replies carry a `card` (`invoice`, `reminder`, `warning`, `offer`, `financed`, `paid`, `need_details`, `suggestions`) and the card's current `invoice` |
+| `POST /api/invoices/{id}/campaign` | Open the invoice's reminder campaign, making it if there is none: `{campaign, created}`. One campaign per invoice, and each campaign has exactly one chat |
+| `GET /api/campaigns/{id}/chat` · `POST /api/campaigns/{id}/chat {text}` | That campaign's chat history; send a message. Chat history; send a message. Replies carry a `card` (`invoice`, `reminder`, `warning`, `offer`, `financed`, `paid`, `need_details`, `suggestions`) and the card's current `invoice` "Remind now" with no name reminds the campaign's own invoice. There is no route that lists every chat |
 | `GET /api/invoices?direction=receivable\|payable&status=overdue…` | Invoices with `display_status`, `outstanding_cents`, `is_financed` |
 | `POST /api/invoices {counterparty_id, lines[]}` | Manual invoice. It is sent at once, like chat invoices. The reply's `email` is the copy's real outcome (`sent`, or `failed` with an `error`) |
 | `GET /api/invoices/{id}` | One invoice with its lines, payments and emails |
@@ -99,9 +103,46 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `GET /api/messages?invoice_id=&kind=` | The email log |
 | `POST /api/messages/{id}/retry` | Send a failed email again, at once (after fixing the SMTP settings, say). Only `failed` emails |
 | `GET /api/reminders/settings` | The reminder policy and the email templates |
+| `GET /api/reminders/mine` · `PUT /api/reminders/mine` | The signed-in user's own reminder schedule (days before the due date, on the due date, first and repeat days after, maximum, timezone, quiet hours) and their four reminder wordings |
+| `PUT /api/reminders/templates` · `DELETE /api/reminders/templates?kind=&tone=` | Save or reset one wording. `{{customerName}}`, `{{invoiceNumber}}`, `{{amount}}`, `{{currency}}`, `{{dueDate}}`, `{{daysOverdue}}` only; any other placeholder is refused |
+| `POST /api/reminders/preview` · `POST /api/reminders/test` | A wording filled in with sample values (with an HTML-escaped copy), and the same emailed to the signed-in user |
+| `GET /api/reminders/schedule` | Every open receivable's frequency, whose setting it follows, whether its text is custom, and its next reminder or why none is left |
+| `PUT /api/invoices/{id}/reminders` · `DELETE ...` · `POST /api/reminders/apply` | One invoice's own schedule and wording, resetting it, and the same change for many invoices at once (all or nothing) |
+| `GET /api/unsubscribe/{token}` · `POST /api/unsubscribe/{token}` | **Public.** The opt-out link in every reminder email: which client it is for, and opting out |
 | `POST /api/demo/skip {days}` · `POST /api/demo/reset` | The demo's "Skip time", and a reset to the sample story. Reset keeps accounts; with `KERDOS_AUTH=accounts` only the owner may reset |
-| `GET /api/pay/{token}` · `POST /api/pay/{token}` | **Public.** The client's invoice page and "Pay now" (simulated pay by bank) |
+| `GET /api/pay/{token}` · `POST /api/pay/{token}` | **Public.** The client's invoice page and "Pay now": a payment through Jinius OneBank, which counts only once Jinius reports it completed (mock until the real client exists) |
+| `POST /api/pay/{token}/declare` | **Public.** "I already paid" (Jinius `markAsPaid`): records the claim for the issuer; the invoice stays unpaid |
+| `GET /api/payment-declarations` | The declared payments waiting for the issuer |
+| `POST /api/payment-declarations/{id}/accept` · `.../decline` | The issuer's answer (`acceptPayment` / `declinePayment`). Only accepting pays the invoice |
+| `GET /api/payment-suggestions` | Bank statement lines that look like an open invoice's payment: hints only |
 | `POST /api/bank/connect` → `{authorize_url}` · `GET /api/bank/callback` · `POST /api/bank/sync` | BoC consent and sync, with `KERDOS_BANK=boc` |
+
+## Getting paid: only confirmed payments
+
+Kerdos never records money as received, or an invoice as paid, on the user's say-so alone. An invoice becomes Paid only when the other side confirmed it, in one of three ways:
+
+1. **Jinius OneBank.** The payer pays (`POST /v3/invoices/{id}/payments`) and Jinius reports the payment completed (`GET /v3/payments/{id}`). A pending payment is checked again by the worker; a rejected one changes nothing.
+2. **Declared and accepted.** The payer declares a manual payment (`markAsPaid`) and the issuer accepts it (`acceptPayment`). If the issuer declines (`declinePayment`) the invoice stays unpaid.
+3. **Jinius says Paid.** The worker's sync of open invoices (`GET /v3/invoices/{id}`) books the payment when Jinius reports the invoice Paid (and cancels it when Jinius reports it Voided).
+
+Kerdos never calls Jinius's issuer-only `setAsPaid` endpoints. A bank statement line only ever becomes a *suggestion* (`payment_suggestions`, shown as "Bank match" on the invoices page); it never becomes a payment.
+
+The rule is enforced in three places: one Go function (`recordPayment`) inserts payments and only the three flows call it (`TestOnlyConfirmedFlowsRecordPayments` reads the source to prove it); every payment row carries its `basis` and its evidence; and database triggers refuse a payment without a basis, a hand-made `paid` status, and any change to a recorded payment. The old manual methods `cash` and `other` are gone. The sample data is the one exception: it is marked `demo_seed`, which only the seed loader may use.
+
+## Reminders per user
+
+Each user sets how reminders go out for the invoices they created (`invoices.created_by`; invoices from before belong to the owner) and can edit the wording. One invoice can override both. Without any of that the company's policy and templates apply, exactly as before. The order is: the invoice's override, then its owner's settings, then the company policy.
+
+- **Schedule.** Days before the due date, optionally the due date itself, then a first reminder and a repeat every N days after, up to a maximum. `internal/remind` calculates the next one (`NextReminder`) and is covered by unit tests.
+- **Timezone and night.** Automatic reminders wait out the owner's quiet hours (default 21:00 to 08:00, Asia/Nicosia) and go out in the morning. Manual "Remind now" is not held back.
+- **Stop rules.** A reminder is dropped right before sending if the invoice was paid, voided (cancelled) or financed, or the client opted out. A reminder slot is never sent twice (its dedupe key). `outbound_messages` is the log.
+- **Opt-out.** Every reminder email ends with a link to `/unsubscribe/{token}`; opting out stops reminders to that client.
+
+## Connecting a Jinius account
+
+Jinius has no user login: it uses OAuth2 client credentials. In the profile a user enters the environment (integration or production), the client id and the client secret. On save the server requests a token (`POST /oauth/token`, form-urlencoded, `grant_type=client_credentials`) and only if Jinius accepts it stores the connection. The secret is encrypted with AES-256-GCM (`internal/sealed`, key from `KERDOS_TOKEN_KEY`); it never reaches the browser (reads return `secret_mask`), logs, the audit log or the database in plain text. Disconnecting deletes it.
+
+The server keeps the access token and asks for a new one a minute before it expires (5 minutes when the answer has no `expires_in`), so a connected user never enters credentials again, even after a restart (`App.JiniusToken` decrypts the stored secret). TODO: the legal entity the account belongs to is not shown yet, because the integration reference does not say how to ask for the account's own entity.
 
 ## Emails
 
@@ -119,7 +160,7 @@ With `KERDOS_AUTH=accounts`, every `/api` route except the public ones above nee
 - **Sessions** are random tokens, stored as hashes, valid for 30 days. The browser gets an httpOnly `kerdos_session` cookie (SameSite=Lax), and the API refuses state-changing requests that a browser sends from another website. The web app's server forwards the cookie; other clients can send `Authorization: Bearer <token>`.
 - **Removing a member** stops them signing in and ends their sessions. Their history stays. Invited back, they get their old account.
 
-To turn on Google sign-in:
+To turn on Google sign-in (the full guide, with what the buttons do when it is off, is in [docs/google-signin.md](../docs/google-signin.md)):
 
 1. In the Google Cloud console, open Google Auth Platform, register the app if asked, then go to Clients, choose Create client and pick Web application.
 2. Under Authorized redirect URIs, add `http://localhost:8080/api/auth/google/callback` exactly (it can take a few minutes to apply).
@@ -193,7 +234,7 @@ internal/boc/        BoC PSD2 client: token, subscription consent, accounts, bal
 internal/auth/       password hashing (PBKDF2) and random tokens
 internal/google/     Sign in with Google (OpenID Connect, PKCE), and Google Drive access for the Sheets export
 internal/sheets/     Google Sheets client for the export; sheetstest/ is an in-memory fake Google Sheets and Drive
-internal/sealed/     AES-GCM encryption of stored Google tokens (KERDOS_TOKEN_KEY)
+internal/sealed/     AES-GCM encryption of stored Google tokens and Jinius secrets (KERDOS_TOKEN_KEY)
 internal/jinius/     invoice delivery interface; mock only (no public Jinius e-invoicing docs)
 internal/mail/       log-only mailer and SMTP mailer
 internal/money/      euro formatting and parsing, in cents
@@ -202,6 +243,8 @@ internal/money/      euro formatting and parsing, in cents
 The rules live in the database (`invoice_overview`, `reminders_due`, `forecast_*`, `accept_financing_offer`; see `db/README.md`), so the API and the SQL test in `db/tests/demo_story.sql` can't disagree.
 
 ## Tests
+
+Everything, offline, in about 45 seconds: `bash scripts/test.sh` (see [docs/testing.md](../docs/testing.md)). The commands below run the Go part by hand.
 
 ```sh
 go test ./...                                  # unit tests: parser, money, Claude fallback, BoC client, SMTP against a fake mail server, passwords, Google sign-in, token encryption, Sheets cells
@@ -215,6 +258,11 @@ docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000002_accounts.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000003_sheets_export.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000004_sheets_import.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000005_theme.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000006_confirmed_payments.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000007_user_reminders.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000008_campaign_chats.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000009_jinius_connections.up.sql
 KERDOS_TEST_DATABASE_URL="postgres://kerdos:<password>@127.0.0.1:5432/kerdos_test?sslmode=disable" go test ./internal/httpapi/
 ```
 
@@ -225,7 +273,7 @@ The BoC client is tested against a fake server that replays the sample responses
 ## Real, simulated, not built yet
 
 - **Real:** the database rules; accounts with email and password or Google sign-in; chat parsing (rules, or Claude with a key); email over SMTP, with each email's real outcome reported; BoC consent, balance and statement sync, with incoming payments matched by invoice number (not yet run against the live sandbox); the export to and import from Google Sheets (tested against a fake Google, not yet against the real one).
-- **Simulated:** Jinius delivery (the payment link is Kerdos's own pay page); "Pay now" (no signed BoC payment initiation yet); financing offers and payout; the bank movements during "Skip time" in mock mode.
+- **Simulated:** Jinius delivery (the payment link is Kerdos's own pay page); Jinius's payments, payment statuses and invoice statuses (a mock stands in; the real client's field mapping is a TODO); "Pay now" (no signed BoC payment initiation yet); financing offers and payout; the bank movements during "Skip time" in mock mode.
 - **Not built yet:**
   - The Gmail API (SMTP works with Gmail meanwhile), and roles beyond owner and member
   - XLSX export (the web app builds its CSV export from `GET /api/invoices`), and a Sheets export button in the web app (the API is ready)
