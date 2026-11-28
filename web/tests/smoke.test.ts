@@ -88,6 +88,7 @@ describe("main pages render against the API's answers", () => {
     const { default: Page } = await import("@/app/(app)/account/page");
     const html = await render(Page());
     expect(html).toContain("owner@example.com");
+    expect(html).toContain("Sign in to Jinius"); // the Jinius form is behind this banner
   });
 
   it("sign in", async () => {
