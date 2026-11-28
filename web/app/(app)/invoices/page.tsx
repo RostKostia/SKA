@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { acceptPayment, applyReminders, cancelInvoice, declinePayment, openCampaign } from "@/app/(app)/actions";
 import { CampaignChat } from "@/components/chat/CampaignChat";
+import { CsvImportDrop } from "@/components/CsvImportDrop";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
@@ -59,18 +60,22 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   const needle = fold(one(params.q).trim());
 
   let invoices: Invoice[];
+  let owner = false;
   let declarations: PaymentDeclaration[] = [];
   let suggestions: PaymentSuggestion[] = [];
   let schedule: ReminderRow[] = [];
   try {
     const api = getApi();
     const receivable = direction === "receivable";
-    [invoices, declarations, suggestions, schedule] = await Promise.all([
+    let me;
+    [invoices, me, declarations, suggestions, schedule] = await Promise.all([
       api.listInvoices({ direction, status }),
+      api.getMe().catch(() => null),
       receivable ? api.listPaymentDeclarations() : Promise.resolve([]),
       receivable ? api.listPaymentSuggestions() : Promise.resolve([]),
       receivable ? api.getReminderSchedule() : Promise.resolve([]),
     ]);
+    owner = me?.role === "admin"; // Google Sheets import is for the owner only
   } catch (error) {
     return apiErrorView(error);
   }
@@ -99,11 +104,20 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
       <PageHeader
         title="Invoices"
         actions={
-          <Button asChild>
-            <a href={`/export/invoices?format=csv&direction=${direction}`}>Export CSV</a>
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            {owner ? (
+              <Button asChild>
+                <Link href="/account#google-sheets">Import from Google Sheets</Link>
+              </Button>
+            ) : null}
+            <Button asChild>
+              <a href={`/export/invoices?format=csv&direction=${direction}`}>Export CSV</a>
+            </Button>
+          </div>
         }
       />
+
+      {owner ? <CsvImportDrop className="reveal" /> : null}
 
       <nav aria-label="Direction" className="reveal inline-flex w-fit gap-1 rounded-lg border border-border bg-surface p-1" style={{ "--i": 1 } as React.CSSProperties}>
         {TABS.map((tab) => {

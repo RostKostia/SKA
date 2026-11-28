@@ -44,9 +44,9 @@ type Config struct {
 	GoogleAuthURL      string // GOOGLE_AUTH_URL: only for tests against a fake Google
 	GoogleTokenURL     string // GOOGLE_TOKEN_URL: only for tests against a fake Google
 
-	SecretKey           string // KERDOS_SECRET_KEY: base64 of 32 bytes; encrypts stored credentials (Jinius client secrets). Empty: connecting Jinius is off
 	JiniusBaseURL       string // JINIUS_BASE_URL: the integration environment, default https://api.integration.platform.cy
 	JiniusProductionURL string // JINIUS_PRODUCTION_URL: the production API address. Not published in the integration guide, so empty means production cannot be chosen
+	TokenKey            string // KERDOS_TOKEN_KEY: 32 random bytes in base64, encrypts stored Google tokens and Jinius client secrets. Empty: no Sheets export and no Jinius connection
 }
 
 func Load() Config {
@@ -83,9 +83,9 @@ func Load() Config {
 		GoogleAuthURL:      get("GOOGLE_AUTH_URL", ""),
 		GoogleTokenURL:     get("GOOGLE_TOKEN_URL", ""),
 
-		SecretKey:           get("KERDOS_SECRET_KEY", ""),
 		JiniusBaseURL:       get("JINIUS_BASE_URL", ""),
 		JiniusProductionURL: get("JINIUS_PRODUCTION_URL", ""),
+		TokenKey:            get("KERDOS_TOKEN_KEY", ""),
 	}
 }
 

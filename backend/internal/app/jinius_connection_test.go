@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/RostKostia/SKA/backend/internal/jinius"
+	"github.com/RostKostia/SKA/backend/internal/sealed"
 )
 
 const testSecret = "s3cr3t-DO-NOT-LEAK-0123456789"
@@ -42,7 +44,7 @@ func newFakeJinius(t *testing.T, clientID, secret string) *fakeJiniusAPI {
 func connectedApp(t *testing.T) (*App, *sql.DB, *fakeJiniusAPI, User) {
 	t.Helper()
 	a, db := testApp(t, jinius.Mock{})
-	a.SecretKey = bytes.Repeat([]byte{9}, 32)
+	a.TokenBox = testBox(t, 9)
 	f := newFakeJinius(t, "client-1", testSecret)
 	a.JiniusURL = f.srv.URL
 	if _, err := db.Exec(`DELETE FROM jinius_connections`); err != nil {
@@ -127,7 +129,7 @@ func TestConnectingIsRefusedWhenItCannotBeDoneSafely(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	a.SecretKey = nil
+	a.TokenBox = nil
 	if _, err := a.ConnectJinius(ctx, u, "integration", "client-1", testSecret); errCode(err) != "secret_key_missing" {
 		t.Errorf("no encryption key: %v", err)
 	}
@@ -159,7 +161,7 @@ func TestAConnectedUserGetsTokensWithoutEnteringCredentialsAgain(t *testing.T) {
 	}
 
 	// After a restart there is no cache: the stored, encrypted secret is used.
-	a.jiniusTokens.Clear()
+	a.jiniusTokens.Delete(u.ID)
 	again, err := a.JiniusToken(ctx, u.ID)
 	if err != nil || again != first || f.requests.Load() != 2 {
 		t.Errorf("after a restart: %q, %v, %d requests", again, err, f.requests.Load())
@@ -203,4 +205,13 @@ func TestOneUsersConnectionIsNotAnothers(t *testing.T) {
 	if st, _ := a.JiniusConnection(context.Background(), other.ID); st.Connected {
 		t.Error("another user sees the connection")
 	}
+}
+
+func testBox(t *testing.T, fill byte) *sealed.Box {
+	t.Helper()
+	box, err := sealed.New(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{fill}, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box
 }

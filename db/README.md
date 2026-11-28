@@ -24,7 +24,7 @@ docker compose -f db/compose.yaml --env-file db/.env exec -T db \
   psql -U kerdos -d kerdos -v ON_ERROR_STOP=1 < db/tests/demo_story.sql                   # check the demo story
 ```
 
-**Database already set up before 28 Nov?** Run the `migrate up` command again. It adds `000002_accounts` (sign-in) and keeps your data.
+**Database already set up before 28 Nov?** Run the `migrate up` command again. It adds `000002_accounts` (sign-in) and `000003_sheets_export` and `000004_sheets_import` (the Google Sheets export and import), and keeps your data.
 
 On Windows PowerShell, see [Windows (PowerShell)](../README.md#windows-powershell) in the main README: commands with `<` need `cmd /c`, and `curl` needs `Invoke-RestMethod` or `curl.exe`.
 On Windows PowerShell, see [Windows (PowerShell)](../project-description.md#windows-powershell) in the project description: commands with `<` need `cmd /c`, and `curl` needs `Invoke-RestMethod` or `curl.exe`.
@@ -58,7 +58,7 @@ Reset to empty: `docker compose -f db/compose.yaml --env-file db/.env down -v` (
 - **Reminders per user** (migration 7): `invoices.created_by`, `user_reminder_settings`, `user_reminder_templates`, `invoice_reminder_overrides`, and the opt-out link on `counterparties` (`optout_token`, `reminders_opted_out_at`). The `reminders_due` view now reads the invoice's override, then its creator's settings, then the company policy.
 - **Campaign chats** (migration 8): `campaigns` (one per invoice) and `campaign_chats` (its primary key is the campaign id, so a campaign has exactly one chat); each `chat_messages` row has a `campaign_id`. Messages from before campaigns are kept with no campaign and no route lists them.
 - **Jinius connections** (migration 9): one row per user with the environment, the client id and the client secret encrypted (`client_secret_enc`), never in plain text.
-- Google tokens are stored encrypted by the backend (`key_version` supports key rotation). Session tokens are stored as hashes. The BoC app token is not stored (it is per app and lasts 60 minutes); a `bank_connections` row holds the subscription (the owner's consent).
+- Google tokens are stored encrypted by the backend (`key_version` supports key rotation). Migration 3 uses them for the Sheets export: `google_tokens.account_email` is the Google account whose Drive holds the export, `oauth_states.purpose` gains `sheets`, and `sheet_exports` remembers each owner's spreadsheet. Migration 4 adds `sheet_imports` (each owner's import spreadsheet) and the cash-flow source `import`. Session tokens are stored as hashes. The BoC app token is not stored (it is per app and lasts 60 minutes); a `bank_connections` row holds the subscription (the owner's consent).
 - Receivable numbers come from `next_invoice_number(year)`, e.g. `KRD-2026-0001`. Numbers are never reused; a wrong invoice is cancelled and a new one issued.
 
 ## What the database computes

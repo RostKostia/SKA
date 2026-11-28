@@ -29,6 +29,38 @@ describe("createHttpApi (Go backend routes)", () => {
     expect(calls[0]).toMatchObject({ url: "http://go:8080/api/me", method: "GET" });
   });
 
+  it("calls the Google Sheets export and import routes", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ url: "https://accounts.google.com/x", ready: true, tabs: [], rows: [] }));
+    const client = api(fetchImpl);
+    expect(await client.connectDrive("http://localhost:3000/auth/callback")).toBe("https://accounts.google.com/x");
+    await client.exportSheets();
+    await client.createImportSheet();
+    await client.previewImport();
+    await client.applyImport("tok");
+    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
+      "POST /api/exports/sheets/connect",
+      "POST /api/exports/sheets",
+      "POST /api/imports/sheets/template",
+      "POST /api/imports/sheets/preview",
+      "POST /api/imports/sheets/apply",
+    ]);
+    expect(JSON.parse(calls[0].body!)).toEqual({ return_to: "http://localhost:3000/auth/callback" });
+    expect(JSON.parse(calls[4].body!)).toEqual({ preview_token: "tok" });
+  });
+
+  it("sends a CSV's content for preview and apply, and reads a template as text", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ ready: true, tabs: [], rows: [] }));
+    await api(fetchImpl).previewCsv("Name\nX\n");
+    await api(fetchImpl).applyCsv("Name\nX\n", "tok");
+    expect(calls.map((c) => [c.method, new URL(c.url).pathname, JSON.parse(c.body!)])).toEqual([
+      ["POST", "/api/imports/csv/preview", { content: "Name\nX\n" }],
+      ["POST", "/api/imports/csv/apply", { content: "Name\nX\n", preview_token: "tok" }],
+    ]);
+    const text = fakeFetch(() => new Response("Invoice,Date\n", { status: 200, headers: { "content-type": "text/csv" } }));
+    expect(await api(text.fetchImpl).getCsvTemplate("payments")).toBe("Invoice,Date\n");
+    expect(text.calls[0].url).toBe("http://go:8080/api/imports/csv/template?kind=payments");
+  });
+
   it("keeps a path prefix in the base URL and tolerates a trailing slash", async () => {
     const { calls, fetchImpl } = fakeFetch(() => json({}));
     await api(fetchImpl, "http://gateway/kerdos/").getMe();

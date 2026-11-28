@@ -2,11 +2,14 @@ package httpapi_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/RostKostia/SKA/backend/internal/sealed"
 )
 
 const routeSecret = "route-secret-DO-NOT-LEAK-42"
@@ -23,7 +26,7 @@ func TestJiniusConnectionRoutes(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "t", "expires_in": 3600})
 	}))
 	defer fake.Close()
-	a.SecretKey = bytes.Repeat([]byte{5}, 32)
+	a.TokenBox = testBox(t, 5)
 	a.JiniusURL = fake.URL
 	if _, err := db.Exec(`DELETE FROM jinius_connections`); err != nil {
 		t.Fatal(err)
@@ -66,4 +69,13 @@ func TestJiniusConnectionRoutes(t *testing.T) {
 	if st.Connected {
 		t.Error("still connected after disconnecting")
 	}
+}
+
+func testBox(t *testing.T, fill byte) *sealed.Box {
+	t.Helper()
+	box, err := sealed.New(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{fill}, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return box
 }

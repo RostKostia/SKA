@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/RostKostia/SKA/backend/internal/jinius"
-	"github.com/RostKostia/SKA/backend/internal/seal"
 )
 
 // Connecting a Jinius account. Jinius has no user login: an account is an OAuth2 client id and
 // secret, and "connecting" means checking them with a token request. The secret is stored encrypted
-// (seal, key from KERDOS_SECRET_KEY) and is never sent back to the browser, logged or audited.
+// (TokenBox, key from KERDOS_TOKEN_KEY) and is never sent back to the browser, logged or audited.
+
+func jiniusAD(userID string) []byte { return []byte("jinius_connections:" + userID) }
 
 // JiniusStatus is what the profile page shows. It has no secret, only a mask.
 type JiniusStatus struct {
@@ -68,9 +69,9 @@ func (a *App) ConnectJinius(ctx context.Context, u User, environment, clientID, 
 	if err != nil {
 		return JiniusStatus{}, err
 	}
-	if len(a.SecretKey) == 0 {
+	if a.TokenBox == nil {
 		return JiniusStatus{}, &Error{Status: http.StatusServiceUnavailable, Code: "secret_key_missing",
-			Message: "This server has no KERDOS_SECRET_KEY, so it cannot store a Jinius secret safely."}
+			Message: "This server has no KERDOS_TOKEN_KEY, so it cannot store a Jinius secret safely."}
 	}
 	source := &jinius.TokenSource{BaseURL: base, ClientID: clientID, ClientSecret: clientSecret}
 	if _, err := source.Token(ctx); err != nil {
@@ -80,7 +81,7 @@ func (a *App) ConnectJinius(ctx context.Context, u User, environment, clientID, 
 		}
 		return JiniusStatus{}, &Error{Status: http.StatusBadGateway, Code: "jinius_unreachable", Message: "Could not reach Jinius. Try again in a moment."}
 	}
-	sealed, err := seal.Encrypt(a.SecretKey, clientSecret)
+	secretEnc, err := a.TokenBox.Seal([]byte(clientSecret), jiniusAD(u.ID))
 	if err != nil {
 		return JiniusStatus{}, err
 	}
@@ -88,7 +89,7 @@ func (a *App) ConnectJinius(ctx context.Context, u User, environment, clientID, 
 		VALUES ($1, $2, $3, $4, 'connected', NULL, now(), now())
 		ON CONFLICT (user_id) DO UPDATE SET environment = EXCLUDED.environment, client_id = EXCLUDED.client_id,
 			client_secret_enc = EXCLUDED.client_secret_enc, status = 'connected', last_error = NULL, connected_at = now(), last_checked_at = now()`,
-		u.ID, environment, clientID, sealed)
+		u.ID, environment, clientID, secretEnc)
 	if err != nil {
 		return JiniusStatus{}, err
 	}
@@ -99,7 +100,7 @@ func (a *App) ConnectJinius(ctx context.Context, u User, environment, clientID, 
 
 // JiniusConnection is the user's connection, with the secret masked.
 func (a *App) JiniusConnection(ctx context.Context, userID string) (JiniusStatus, error) {
-	st := JiniusStatus{Ready: len(a.SecretKey) > 0, Production: a.JiniusProductionURL != ""}
+	st := JiniusStatus{Ready: a.TokenBox != nil, Production: a.JiniusProductionURL != ""}
 	var lastErr sql.NullString
 	var checked sql.NullTime
 	var connected time.Time
@@ -132,18 +133,24 @@ func (a *App) JiniusToken(ctx context.Context, userID string) (string, error) {
 		return a.freshToken(ctx, userID, v.(*tokenEntry))
 	}
 	var environment, clientID string
-	var sealed []byte
+	var secretEnc []byte
 	err := a.DB.QueryRowContext(ctx, `SELECT environment, client_id, client_secret_enc FROM jinius_connections WHERE user_id = $1`, userID).
-		Scan(&environment, &clientID, &sealed)
+		Scan(&environment, &clientID, &secretEnc)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", conflict("jinius_not_connected", "Connect your Jinius account on the Account page first.")
 	}
 	if err != nil {
 		return "", err
 	}
-	secret, err := seal.Decrypt(a.SecretKey, sealed)
+	var secret string
+	if a.TokenBox != nil {
+		plain, openErr := a.TokenBox.Open(secretEnc, jiniusAD(userID))
+		secret, err = string(plain), openErr
+	} else {
+		err = errors.New("no token key")
+	}
 	if err != nil {
-		return "", &Error{Status: http.StatusServiceUnavailable, Code: "secret_key_missing", Message: "The stored Jinius secret cannot be opened with this server's KERDOS_SECRET_KEY."}
+		return "", &Error{Status: http.StatusServiceUnavailable, Code: "secret_key_missing", Message: "The stored Jinius secret cannot be opened with this server's KERDOS_TOKEN_KEY."}
 	}
 	base, err := a.jiniusBase(environment)
 	if err != nil {

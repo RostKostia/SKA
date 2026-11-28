@@ -1,0 +1,4 @@
+Invoice,Client or supplier,Date,Amount,Method,Reference
+KRD-2026-0004,,20/11/2026,200.00,bank transfer,BOC-TRX-88123
+KRD-2026-0005,Elena's Bakery,27/11/2026,150.00,cash,
+INS-88213,Cyprus Insurance,25/11/2026,600.00,bank transfer,BOC-TRX-88140

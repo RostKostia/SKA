@@ -294,3 +294,53 @@ export type ReminderPolicy = {
 };
 
 export type ApiErrorBody = { error: { code: string; message: string } };
+
+// Google Sheets export and import (owner only). Both use one Google Drive connection.
+export type SheetsStatus = {
+  available: boolean; // the server is set up for it (Google and KERDOS_TOKEN_KEY)
+  problem?: string;
+  connected: boolean;
+  google_email?: string;
+  spreadsheet_url?: string;
+  last_exported_at?: string;
+};
+
+export type SheetsExport = {
+  spreadsheet_id: string;
+  url: string;
+  created: boolean;
+  google_email?: string;
+  exported_at: string;
+  as_of: string;
+  tabs: { title: string; rows: number }[];
+};
+
+export type ImportStatus = {
+  available: boolean;
+  problem?: string;
+  connected: boolean;
+  template_url?: string;
+  last_imported_at?: string;
+};
+
+export type ImportTabSummary = {
+  tab: string;
+  missing?: boolean;
+  add: number;
+  update: number;
+  unchanged: number;
+  skip: number;
+  errors: number;
+};
+
+export type ImportRow = { tab: string; row: number; action: "add" | "update" | "unchanged" | "skip" | "error"; message?: string };
+
+export type ImportResult = {
+  url: string;
+  preview_token?: string;
+  ready: boolean;
+  applied: boolean;
+  results_written: boolean;
+  tabs: ImportTabSummary[];
+  rows: ImportRow[];
+};

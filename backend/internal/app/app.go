@@ -20,6 +20,8 @@ import (
 	"github.com/RostKostia/SKA/backend/internal/google"
 	"github.com/RostKostia/SKA/backend/internal/jinius"
 	"github.com/RostKostia/SKA/backend/internal/mail"
+	"github.com/RostKostia/SKA/backend/internal/sealed"
+	"github.com/RostKostia/SKA/backend/internal/sheets"
 )
 
 type App struct {
@@ -30,6 +32,8 @@ type App struct {
 	Mailer    mail.Mailer
 	BoC       *boc.Client    // nil when KERDOS_BANK=mock
 	Google    *google.Client // nil when GOOGLE_CLIENT_ID is unset: no "Continue with Google"
+	TokenBox  *sealed.Box    // nil when KERDOS_TOKEN_KEY is unset: Google Drive access can't be stored, so no Sheets export
+	Sheets    *sheets.Client // the Google Sheets API, for the export
 	// ReturnOrigins are where a Google sign-in may send the browser back to: the frontend and
 	// this server (the mockup), as scheme://host[:port].
 	ReturnOrigins []string
@@ -41,11 +45,10 @@ type App struct {
 	// sets it; when nil (in tests) reminders are never held back.
 	Clock func() time.Time
 
-	// Jinius: where its integration and production APIs are, and the key that encrypts a user's
-	// stored client secret. Without SecretKey nobody can connect a Jinius account.
+	// Jinius: where its integration and production APIs are. A user's stored client secret is
+	// encrypted with TokenBox; without it nobody can connect a Jinius account.
 	JiniusURL           string // empty means the integration environment
 	JiniusProductionURL string // empty means production cannot be chosen
-	SecretKey           []byte
 	jiniusTokens        sync.Map // user id -> *tokenEntry, so a connected user never re-enters credentials
 
 	kick chan struct{}

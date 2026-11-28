@@ -441,6 +441,9 @@ func (a *App) GoogleStart(ctx context.Context, purpose, userID, inviteToken, ret
 	if err != nil {
 		return "", err
 	}
+	if purpose == "sheets" { // Google Drive access for the Sheets export (sheets.go)
+		return a.Google.DriveAuthURL(state, challenge, a.driveLoginHint(ctx, userID)), nil
+	}
 	return a.Google.AuthCodeURL(state, challenge, hint), nil
 }
 
@@ -472,6 +475,12 @@ func (a *App) GoogleCallback(ctx context.Context, state, code, googleErr string)
 		return fail(&Error{Code: "google_cancelled", Message: "Google sign-in was cancelled."})
 	case googleErr != "" || code == "":
 		return fail(fmt.Errorf("google returned error %q", googleErr))
+	}
+	if purpose == "sheets" { // Google Drive access for the Sheets export (sheets.go)
+		if err := a.finishDriveConnect(ctx, userID, code, verifier); err != nil {
+			return fail(err)
+		}
+		return withQuery(returnTo, "google", "drive_connected")
 	}
 	id, err := a.Google.Exchange(ctx, code, verifier)
 	if err != nil {
@@ -868,6 +877,9 @@ func (a *App) RemoveMember(ctx context.Context, u User, id string) error {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM google_tokens WHERE user_id = $1`, id); err != nil {
 			return err
 		}
 		a.audit(ctx, tx, u.ID, "team.member_removed", "user", id, nil)

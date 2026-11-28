@@ -68,6 +68,19 @@ func (s *Server) Handler() http.Handler {
 	route("DELETE /api/team/invites/{id}", ownerOnly(s.revokeInvite))
 	route("DELETE /api/team/members/{id}", ownerOnly(s.removeMember))
 
+	// Export the books to Google Sheets (owner only; see sheets.go).
+	route("GET /api/exports/sheets", ownerOnly(s.sheetsStatus))
+	route("POST /api/exports/sheets", ownerOnly(s.exportSheets))
+	route("POST /api/exports/sheets/connect", ownerOnly(s.connectDrive))
+	route("DELETE /api/exports/sheets/connect", ownerOnly(s.disconnectDrive))
+	route("GET /api/imports/sheets", ownerOnly(s.importStatus))
+	route("POST /api/imports/sheets/template", ownerOnly(s.importTemplate))
+	route("POST /api/imports/sheets/preview", ownerOnly(s.importPreview))
+	route("POST /api/imports/sheets/apply", ownerOnly(s.importApply))
+	route("POST /api/imports/csv/preview", ownerOnly(s.csvPreview))
+	route("POST /api/imports/csv/apply", ownerOnly(s.csvApply))
+	route("GET /api/imports/csv/template", ownerOnly(s.csvTemplate))
+
 	route("GET /api/dashboard", s.dashboard)
 	route("POST /api/invoices/{id}/campaign", s.openCampaign)
 	route("GET /api/campaigns/{id}/chat", s.listCampaignChat)

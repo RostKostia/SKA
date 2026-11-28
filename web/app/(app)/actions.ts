@@ -7,13 +7,15 @@ import { getApi } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import { flash, safePath } from "@/lib/flash";
 import { formatMoneyCompact } from "@/lib/format";
-import type { ReminderPreview } from "@/lib/api/types";
+import type { ImportResult, ReminderPreview } from "@/lib/api/types";
+import { previewNotice, toStoredPreview } from "@/lib/importPreview";
 import { ruleFromForm, settingsFromForm } from "@/lib/reminders";
-import { currentWebOrigin, endSession, INVITE_LINK_COOKIE } from "@/lib/session";
+import { currentWebOrigin, endSession, IMPORT_PREVIEW_COOKIE, INVITE_LINK_COOKIE } from "@/lib/session";
 
 const text = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
 
-type Outcome = string | { notice?: string; params: Record<string, string> } | void;
+// A string is a notice. An object can carry an error instead (shown in red) and extra query params.
+type Outcome = string | { notice?: string; error?: string; params?: Record<string, string> } | void;
 
 // Runs one backend call for a form, then goes back to the page the form came from with a notice,
 // or with the backend's error message.
@@ -29,9 +31,10 @@ async function run(data: FormData, work: () => Promise<Outcome>): Promise<never>
   }
   revalidatePath("/", "layout");
   const notice = typeof outcome === "string" ? outcome : outcome?.notice;
-  const url = new URL(flash(returnTo, { notice }), "http://local");
+  const error = typeof outcome === "object" ? outcome?.error : undefined;
+  const url = new URL(flash(returnTo, { notice, error }), "http://local");
   if (outcome && typeof outcome === "object") {
-    for (const [key, value] of Object.entries(outcome.params)) url.searchParams.set(key, value);
+    for (const [key, value] of Object.entries(outcome.params ?? {})) url.searchParams.set(key, value);
   }
   redirect(url.pathname + url.search);
 }
@@ -315,4 +318,101 @@ export async function removeMember(data: FormData) {
     await getApi().removeMember(text(data, "id"));
     return `${text(data, "name")} can no longer sign in.`;
   });
+}
+
+// ---------------------------------------------------------------- Google Sheets (account page, owner only)
+
+// Google comes back through /auth/callback, which shows "Google Drive is connected" or Google's error.
+export async function connectDrive() {
+  let url: string;
+  try {
+    const returnTo = new URL("/auth/callback", await currentWebOrigin());
+    returnTo.searchParams.set("next", "/account");
+    returnTo.searchParams.set("link", "1");
+    url = await getApi().connectDrive(returnTo.toString());
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    redirect(flash("/account", { error: error.message }));
+  }
+  redirect(url);
+}
+
+export async function disconnectDrive(data: FormData) {
+  await run(data, async () => {
+    await getApi().disconnectDrive();
+    (await cookies()).delete({ name: IMPORT_PREVIEW_COOKIE, path: "/account" });
+    return "Google Drive is disconnected. Your spreadsheets stay in your Drive.";
+  });
+}
+
+export async function exportSheets(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().exportSheets();
+    return `${res.created ? "Created" : "Updated"} your Google spreadsheet with ${res.tabs.length} tabs. Open it below.`;
+  });
+}
+
+export async function createImportSheet(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().createImportSheet();
+    return res.created
+      ? "Your import spreadsheet is ready. Open it, fill in the tabs from row 2, then preview the import."
+      : "Your import spreadsheet is ready. Any tab that was deleted is back.";
+  });
+}
+
+const previewCookie = { httpOnly: true, sameSite: "lax" as const, path: "/account", maxAge: 900 };
+
+export async function previewImport(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().previewImport();
+    (await cookies()).set(IMPORT_PREVIEW_COOKIE, JSON.stringify(toStoredPreview(res)), previewCookie);
+    const hasErrors = res.tabs.some((t) => t.errors > 0);
+    return hasErrors ? { error: previewNotice(res) } : previewNotice(res);
+  });
+}
+
+export async function applyImport(data: FormData) {
+  await run(data, async () => {
+    const jar = await cookies();
+    const token = String(data.get("previewToken") ?? "");
+    if (!token) throw new ApiError(400, "no_preview", "Preview the import first.");
+    try {
+      const res = await getApi().applyImport(token);
+      jar.delete({ name: IMPORT_PREVIEW_COOKIE, path: "/account" });
+      return previewNotice(res);
+    } catch (error) {
+      // The preview no longer matches the sheet or Kerdos: drop it, so the page asks for a new one.
+      if (error instanceof ApiError && (error.code === "import_changed" || error.code === "import_has_errors")) {
+        jar.delete({ name: IMPORT_PREVIEW_COOKIE, path: "/account" });
+      }
+      throw error;
+    }
+  });
+}
+
+// ---------------------------------------------------------------- CSV import (drop zone)
+
+// Called from the drop zone, not a form: the answer goes back to the page instead of a redirect.
+export type CsvOutcome = { ok: true; result: ImportResult; notice: string } | { ok: false; error: string; signedOut?: boolean };
+
+async function csvCall(work: () => Promise<ImportResult>): Promise<CsvOutcome> {
+  try {
+    const result = await work();
+    return { ok: true, result, notice: previewNotice(result, "file") };
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { ok: false, error: error.message, signedOut: error.status === 401 };
+  }
+}
+
+export async function previewCsv(content: string): Promise<CsvOutcome> {
+  return csvCall(() => getApi().previewCsv(content));
+}
+
+export async function applyCsv(content: string, previewToken: string): Promise<CsvOutcome> {
+  const out = await csvCall(() => getApi().applyCsv(content, previewToken));
+  if (out.ok) revalidatePath("/", "layout");
+  return out;
 }
