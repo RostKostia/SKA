@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	netmail "net/mail"
 	"strings"
 	"time"
 
@@ -165,6 +166,11 @@ type NewInvoice struct {
 	// ExemptionReason is printed (and sent to Jinius) for exempt or zero-rated lines; a standard
 	// text per category when empty.
 	ExemptionReason string `json:"exemption_reason,omitempty"`
+	// Email, when given, is saved as the client's address before the invoice goes out.
+	Email string `json:"email,omitempty"`
+	// CounterpartyName is used when there is no counterparty_id: an existing client of that name,
+	// or a new one.
+	CounterpartyName string `json:"counterparty_name,omitempty"`
 }
 
 // SentInvoice is an invoice that was just sent, with what happened to its email copy.
@@ -174,6 +180,18 @@ type SentInvoice struct {
 }
 
 func (a *App) CreateInvoice(ctx context.Context, u User, in NewInvoice) (SentInvoice, error) {
+	if name := strings.TrimSpace(in.CounterpartyName); in.CounterpartyID == "" && name != "" {
+		if len(name) > 200 {
+			return SentInvoice{}, badRequest("bad_name", "the client's name is at most 200 characters")
+		}
+		if err := a.DB.QueryRowContext(ctx, `INSERT INTO counterparties (name) VALUES ($1)
+			ON CONFLICT (lower(name)) DO UPDATE SET updated_at = counterparties.updated_at RETURNING id::text`, name).Scan(&in.CounterpartyID); err != nil {
+			return SentInvoice{}, err
+		}
+		if in.Email == "" {
+			_, _ = a.fillEmailsFromJinius(ctx, in.CounterpartyID)
+		}
+	}
 	if !ValidID(in.CounterpartyID) {
 		return SentInvoice{}, badRequest("bad_counterparty", "counterparty_id is required")
 	}
@@ -188,10 +206,31 @@ func (a *App) CreateInvoice(ctx context.Context, u User, in NewInvoice) (SentInv
 			return SentInvoice{}, badRequest("bad_vat", "unknown VAT category "+l.TaxCode+": use NineteenPercent, NinePercent, FivePercent, ThreePercent, None, Exempted, ReverseCharge, ExportItem, EeaIntraCommunity or OutsideVatScope")
 		}
 	}
+	if email := strings.TrimSpace(in.Email); email != "" {
+		addr, err := netmail.ParseAddress(email)
+		if err != nil || addr.Address != email || !strings.Contains(email, ".") {
+			return SentInvoice{}, badRequest("bad_email", email+" is not a valid email address")
+		}
+		res, err := a.DB.ExecContext(ctx, `UPDATE counterparties SET email = $2, updated_at = now() WHERE id = $1 AND email IS DISTINCT FROM $2`, in.CounterpartyID, email)
+		if err != nil {
+			return SentInvoice{}, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			a.audit(ctx, a.DB, u.ID, "counterparty.email_updated", "counterparty", in.CounterpartyID, nil)
+		}
+	}
 	if len(in.ExemptionReason) > 250 {
 		return SentInvoice{}, badRequest("bad_exemption_reason", "the VAT exemption reason is at most 250 characters")
 	}
 	return a.createAndSendWith(ctx, u, in.CounterpartyID, in.Lines, "manual", "", strings.TrimSpace(in.ExemptionReason))
+}
+
+// requireJiniusWhenLive: once live, an invoice needs the real Jinius (never the mock).
+func (a *App) requireJiniusWhenLive(ctx context.Context) error {
+	if a.Deliverer.Name() != "jinius" && a.IsLive(ctx) {
+		return conflict("jinius_required", "Kerdos is live, so invoices go through Jinius: connect Jinius on the Account page first.")
+	}
+	return nil
 }
 
 // createAndSend writes the invoice and its lines, then delivers it at once (automatic
@@ -202,6 +241,9 @@ func (a *App) createAndSend(ctx context.Context, u User, counterpartyID string, 
 }
 
 func (a *App) createAndSendWith(ctx context.Context, u User, counterpartyID string, lines []parse.Line, source, sourceText, exemptionReason string) (SentInvoice, error) {
+	if err := a.requireJiniusWhenLive(ctx); err != nil {
+		return SentInvoice{}, err
+	}
 	var id string
 	err := a.tx(ctx, func(tx *sql.Tx) error {
 		co, err := a.loadCompany(ctx, tx)

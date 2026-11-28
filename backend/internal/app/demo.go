@@ -39,6 +39,9 @@ func (a *App) SkipDays(ctx context.Context, u User, days int) (SkipResult, error
 	if !a.Demo {
 		return SkipResult{}, forbidden("demo_off", "skip time is only available with KERDOS_DEMO=1")
 	}
+	if a.IsLive(ctx) {
+		return SkipResult{}, forbidden("live", "Kerdos is live: skip time is off")
+	}
 	if days < 1 || days > 60 {
 		return SkipResult{}, badRequest("bad_days", "days must be between 1 and 60")
 	}
@@ -216,6 +219,9 @@ const resetSQL = `TRUNCATE audit_log, chat_messages, outbound_messages, payment_
 func (a *App) ResetDemo(ctx context.Context) error {
 	if !a.Demo {
 		return forbidden("demo_off", "reset is only available with KERDOS_DEMO=1")
+	}
+	if a.IsLive(ctx) {
+		return forbidden("live", "Kerdos is live: the demo reset would delete real invoices, so it is off")
 	}
 	seed, err := os.ReadFile(a.SeedFile)
 	if err != nil {

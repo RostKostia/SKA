@@ -1,7 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { acceptPayment, applyReminders, cancelInvoice, declinePayment, openCampaign, syncJinius } from "@/app/(app)/actions";
+import {
+  acceptPayment,
+  applyReminders,
+  cancelInvoice,
+  declinePayment,
+  goLive,
+  importFromJinius,
+  openCampaign,
+  sendAllToJinius,
+  syncJinius,
+} from "@/app/(app)/actions";
 import { JiniusBadge } from "@/components/invoice/JiniusBadge";
 import { CampaignChat } from "@/components/chat/CampaignChat";
 import { CsvImportDrop } from "@/components/CsvImportDrop";
@@ -65,6 +75,7 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
 
   let invoices: Invoice[];
   let owner = false;
+  let live = true;
   let declarations: PaymentDeclaration[] = [];
   let suggestions: PaymentSuggestion[] = [];
   let schedule: ReminderRow[] = [];
@@ -80,6 +91,7 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
       receivable ? api.getReminderSchedule() : Promise.resolve([]),
     ]);
     owner = me?.role === "admin"; // Google Sheets import is for the owner only
+    live = (await api.getDashboard().catch(() => null))?.live ?? true;
   } catch (error) {
     return apiErrorView(error);
   }
@@ -112,6 +124,18 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
             <Button asChild variant="primary">
               <Link href="/invoices/new">New invoice</Link>
             </Button>
+            <form action={sendAllToJinius}>
+              <input type="hidden" name="returnTo" value={returnTo} />
+              <Button type="submit" title="Issue on Jinius every open invoice that isn't there yet (clients need two of VAT number, TIC and registration number). No second email goes out.">
+                Send all to Jinius
+              </Button>
+            </form>
+            <form action={importFromJinius}>
+              <input type="hidden" name="returnTo" value={returnTo} />
+              <Button type="submit" title="Bring the invoices that are on Jinius into Kerdos: ones you issued and ones you received. Nothing is sent.">
+                Import from Jinius
+              </Button>
+            </form>
             <form action={syncJinius}>
               <input type="hidden" name="returnTo" value={returnTo} />
               <Button type="submit" title="Send invoices that weren't sent yet and bring back their Jinius status. Runs by itself every 15 minutes.">
@@ -129,6 +153,27 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
           </div>
         }
       />
+
+      {owner && !live ? (
+        <details className="reveal rounded-lg border border-danger/40 bg-danger/5 p-4 text-sm">
+          <summary className="cursor-pointer font-medium">Go live: remove the sample invoices</summary>
+          <form action={goLive} className="mt-3 grid gap-3">
+            <input type="hidden" name="returnTo" value={returnTo} />
+            <p className="text-muted">
+              Deletes the demo&apos;s sample invoices (the mock ones and the sample bills) with their payments, emails and reminders. Your
+              real invoices stay. From then on the mock can&apos;t create invoices, the demo reset and skip-time are off, and invoices need
+              Jinius connected. This can&apos;t be undone.
+            </p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" name="confirm" value="yes" required className="size-4 accent-[var(--accent)]" />
+              I understand: delete the sample invoices and go live.
+            </label>
+            <div>
+              <Button type="submit" variant="danger">Remove sample invoices and go live</Button>
+            </div>
+          </form>
+        </details>
+      ) : null}
 
       {owner ? <CsvImportDrop className="reveal" /> : null}
 

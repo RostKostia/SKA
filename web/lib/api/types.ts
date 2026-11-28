@@ -101,7 +101,13 @@ export type NewInvoiceLine = {
   tax_code: TaxCode;
 };
 
-export type NewInvoice = { counterparty_id: string; lines: NewInvoiceLine[]; exemption_reason?: string };
+export type NewInvoice = {
+  counterparty_id?: string;
+  counterparty_name?: string;
+  lines: NewInvoiceLine[];
+  exemption_reason?: string;
+  email?: string;
+};
 
 export type SentInvoice = Invoice & { email: Message | null };
 
@@ -144,6 +150,19 @@ export type CounterpartyTax = {
   on_jinius: boolean | null;
   note?: string;
 };
+
+export type JiniusImportResult = {
+  emails: number;
+  provider: "jinius" | "mock";
+  imported: number;
+  linked: number;
+  existing: number;
+  skipped: number;
+  errors: string[];
+};
+
+export type SendAllResult = { sent: number; skipped: string[]; errors: string[] };
+export type GoLiveResult = { removed: number; live: boolean };
 
 export type JiniusSyncResult = { provider: "jinius" | "mock"; sent: number; updated: number; errors: string[]; at: string };
 
@@ -320,6 +339,8 @@ export type Dashboard = {
   today: string;
   clock_offset_days: number;
   demo: boolean;
+  // Went live: sample invoices removed, mock invoices refused, demo tools off.
+  live?: boolean;
   balance_cents: number | null;
   owed_cents: number;
   forecast: Forecast;

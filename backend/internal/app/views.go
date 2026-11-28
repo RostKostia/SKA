@@ -165,6 +165,7 @@ type Dashboard struct {
 	Today           Date     `json:"today"`
 	ClockOffsetDays int64    `json:"clock_offset_days"`
 	Demo            bool     `json:"demo"`
+	Live            bool     `json:"live"` // went live: sample invoices removed, mock invoices refused
 	BalanceCents    *int64   `json:"balance_cents"`
 	OwedCents       int64    `json:"owed_cents"`
 	Forecast        Forecast `json:"forecast"`
@@ -174,7 +175,7 @@ type Dashboard struct {
 
 // Dashboard is the right-hand panel: cash outlook, who owes you, and the action plan.
 func (a *App) Dashboard(ctx context.Context) (Dashboard, error) {
-	d := Dashboard{Demo: a.Demo, Actions: []Action{}}
+	d := Dashboard{Demo: a.demoOn(ctx), Live: a.IsLive(ctx), Actions: []Action{}}
 	var bal sql.NullInt64
 	if err := a.DB.QueryRowContext(ctx, `SELECT name, kerdos_today(), clock_offset_days, (SELECT available_cents FROM current_balance) FROM company`).
 		Scan(&d.Company, &d.Today.Time, &d.ClockOffsetDays, &bal); err != nil {

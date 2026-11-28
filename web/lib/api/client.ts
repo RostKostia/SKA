@@ -32,6 +32,9 @@ import type {
   Counterparty,
   CounterpartyTax,
   InvoiceForm,
+  GoLiveResult,
+  JiniusImportResult,
+  SendAllResult,
   JiniusSyncResult,
   NewInvoice,
   SentInvoice,
@@ -76,8 +79,12 @@ export interface ApiClient {
   getInvoiceForm(id: string): Promise<InvoiceForm>;
   getInvoice(id: string): Promise<Invoice>;
   syncJinius(): Promise<JiniusSyncResult>;
+  importFromJinius(): Promise<JiniusImportResult>;
+  sendAllToJinius(): Promise<SendAllResult>;
+  goLive(): Promise<GoLiveResult>;
   listCounterparties(): Promise<Counterparty[]>;
   getCounterpartyTax(id: string): Promise<CounterpartyTax>;
+  findJiniusEmail(id: string): Promise<{ email: string; note: string }>;
   saveCounterpartyTax(id: string, input: Partial<CounterpartyTax>): Promise<CounterpartyTax>;
   getJinius(): Promise<JiniusStatus>;
   connectJinius(input: { environment: string; client_id: string; client_secret: string }): Promise<JiniusStatus>;

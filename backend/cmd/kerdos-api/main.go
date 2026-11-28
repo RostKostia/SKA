@@ -79,13 +79,17 @@ func run(log *slog.Logger) error {
 		if base == "" {
 			base = jinius.IntegrationURL
 		}
+		log.Info("using the Jinius keys from .env", "base_url", base, "client_id", cfg.JiniusClientID)
 		a.Deliverer = &jinius.HTTP{
 			Tokens:    &jinius.TokenSource{BaseURL: strings.TrimRight(base, "/"), ClientID: cfg.JiniusClientID, ClientSecret: cfg.JiniusClientSecret, HTTP: httpClient},
-			PublicURL: cfg.PublicURL, HTTP: httpClient,
+			PublicURL: cfg.PublicURL, HTTP: httpClient, Log: log,
 			Issuer: jinius.Party{VATNumber: cfg.JiniusIssuerVAT, TaxID: cfg.JiniusIssuerTIC, RegNumber: cfg.JiniusIssuerReg},
 		}
-	case cfg.JiniusMode == "real":
-		return errors.New("KERDOS_JINIUS=real needs JINIUS_CLIENT_ID and JINIUS_CLIENT_SECRET")
+	case cfg.JiniusMode == "real" && cfg.TokenKey == "":
+		return errors.New("KERDOS_JINIUS=real needs JINIUS_CLIENT_ID and JINIUS_CLIENT_SECRET, or KERDOS_TOKEN_KEY and a Jinius account connected on the Account page")
+	default:
+		// The Jinius account connected on the Account page; the mock until one is connected.
+		a.Deliverer = &app.JiniusSwitch{App: a, Mock: jinius.Mock{PublicURL: cfg.PublicURL}}
 	}
 	if cfg.SMTPHost != "" {
 		a.Mailer = mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}

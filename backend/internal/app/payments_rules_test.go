@@ -91,7 +91,7 @@ func TestOnlyConfirmedFlowsRecordPayments(t *testing.T) {
 		"recordPayment":     "acceptDeclaration,applyJiniusPaid,settleOneBank",
 		"settleOneBank":     "completeOneBank,skipOneDay",
 		"acceptDeclaration": "DecidePaymentDeclaration",
-		"applyJiniusPaid":   "SyncJiniusInvoices",
+		"applyJiniusPaid":   "SyncJiniusInvoices,importOne", // both only when Jinius itself reports the payment
 	} {
 		if got := names(callers[callee]); got != want {
 			t.Errorf("%s is called by %q, want %q", callee, got, want)
