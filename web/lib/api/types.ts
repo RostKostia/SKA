@@ -191,6 +191,7 @@ export type ForecastEvent = {
   label: string;
   invoice_id: string | null;
   cashflow_id: string | null;
+  category: string; // Income, a spending category, or Uncategorised
 };
 export type Shortfall = {
   first_negative_day: number;
@@ -206,6 +207,38 @@ export type Forecast = {
   events: ForecastEvent[];
   shortfall: Shortfall | null;
   headline: string;
+  method: string;
+};
+
+// The spending estimate (GET /api/estimate). Advice only: nothing else in the app reads it.
+export type EstimateBandPoint = { day: number; date: string; low_cents: number; high_cents: number };
+export type EstimateCost = {
+  day: number;
+  date: string;
+  category: string;
+  rhythm: "monthly" | "every_months" | "one_off";
+  every_months: number | null;
+  low_cents: number;
+  high_cents: number;
+  late: boolean;
+  reason: string;
+};
+export type EstimateCovered = { date: string; category: string; covered_by: string };
+export type Estimate = {
+  status: "ready" | "collecting";
+  history_months: number; // the window this estimate learned from
+  history_options: number[]; // 6, 12, 18, 24
+  months_have: number; // full months of bank history, at most 24
+  months_needed: number;
+  today: string;
+  horizon_days: number;
+  start_balance_cents: number;
+  hard_points: ForecastPoint[];
+  events: ForecastEvent[]; // the Forecast's known money in and out over all 90 days
+  band: EstimateBandPoint[];
+  costs: EstimateCost[];
+  covered: EstimateCovered[];
+  lowest: { date: string; low_cents: number; high_cents: number } | null;
   method: string;
 };
 

@@ -19,6 +19,11 @@ describe("navigation", () => {
     expect(NAV_ITEMS.some((item) => item.href === ACCOUNT_HREF)).toBe(false);
   });
 
+  it("puts the Estimate right after the Forecast, under its own name", () => {
+    const i = NAV_ITEMS.findIndex((item) => item.href === "/forecast");
+    expect(NAV_ITEMS[i + 1]).toMatchObject({ href: "/estimate", label: "Estimate" });
+  });
+
   it("keeps the owner-only team page out of the shared list", () => {
     expect(NAV_ITEMS.some((item) => item.href === TEAM_ITEM.href)).toBe(false);
   });

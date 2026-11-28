@@ -58,6 +58,14 @@ describe("main pages render against the API's answers", () => {
     expect(html).toContain("Your balance stays positive");
   });
 
+  it("estimate", async () => {
+    const { default: Page } = await import("@/app/(app)/estimate/page");
+    const html = await render(Page(noParams));
+    expect(html).toContain("This is an estimate, not a forecast.");
+    expect(html).toContain("Utilities every month");
+    expect(html).not.toContain("not_faked");
+  });
+
   it("reminders", async () => {
     const { default: Page } = await import("@/app/(app)/reminders/page");
     const html = await render(Page());

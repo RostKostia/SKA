@@ -22,9 +22,11 @@ docker compose -f db/compose.yaml --env-file db/.env exec -T db \
   psql -U kerdos -d kerdos -v ON_ERROR_STOP=1 --single-transaction < db/seed/sample.sql   # sample data (once)
 docker compose -f db/compose.yaml --env-file db/.env exec -T db \
   psql -U kerdos -d kerdos -v ON_ERROR_STOP=1 < db/tests/demo_story.sql                   # check the demo story
+docker compose -f db/compose.yaml --env-file db/.env exec -T db \
+  psql -U kerdos -d kerdos -v ON_ERROR_STOP=1 < db/tests/estimate.sql                     # check the spending estimate
 ```
 
-**Database already set up before 28 Nov?** Run the `migrate up` command again. It adds `000002_accounts` (sign-in) and `000003_sheets_export` and `000004_sheets_import` (the Google Sheets export and import), and keeps your data.
+**Database already set up before 28 Nov?** Run the `migrate up` command again. It adds `000002_accounts` (sign-in) and `000003_sheets_export` and `000004_sheets_import` (the Google Sheets export and import), and every later migration up to `000012_estimate_rules` (`000010` to `000012` are the spending estimate), and keeps your data.
 
 On Windows PowerShell, see [Windows (PowerShell)](../README.md#windows-powershell) in the main README: commands with `<` need `cmd /c`, and `curl` needs `Invoke-RestMethod` or `curl.exe`.
 On Windows PowerShell, see [Windows (PowerShell)](../project-description.md#windows-powershell) in the project description: commands with `<` need `cmd /c`, and `curl` needs `Invoke-RestMethod` or `curl.exe`.
@@ -73,6 +75,9 @@ Reset to empty: `docker compose -f db/compose.yaml --env-file db/.env down -v` (
 | `forecast_events(horizon)` | function | Money in and out from tomorrow on: receivables on `max(due + client's delay, tomorrow)`, payables on their due date, cash-flow occurrences. Financed invoices are left out |
 | `forecast_points(horizon)` | function | Projected balance for each day 0…horizon |
 | `forecast_shortfall(horizon)` | function | `first_negative_day`, `lowest_day`, `shortfall_cents`: "In 12 days you'll be €800 negative". No row when there's no shortfall |
+| `estimate_status(months)` | function | Spending estimate (migrations 10 to 12): `ready` once the primary account has `months` (6, 12, 18 or 24) full closed months of history, else `months_needed` |
+| `estimate_costs(horizon, months)` | function | Usual spending per category learned from those months (monthly since it started, every 2 to 12 months, or one-off; with 12+ months a monthly cost's high end is its second-dearest month), each with `low_cents`/`high_cents`, `late`, and `covered_by` when an open bill or outgoing cash flow in the same category replaces it. Advice only: the forecast functions above never read it |
+| `estimate_band(horizon, months)` | function | Daily balance range: `forecast_points` minus the uncovered estimated costs at their highest (`low_cents`) and lowest (`high_cents`) |
 | `accept_financing_offer(offer, user)` | function | Accepts once (a double click returns false), marks the backing invoices financed and cancels their queued reminders |
 | `payments_settle_invoice` | trigger | A payment that covers the invoice marks it paid and cancels its queued reminders |
 

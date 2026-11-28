@@ -6,6 +6,7 @@ import type {
   Dashboard,
   Debtor,
   Direction,
+  Estimate,
   Forecast,
   ImportResult,
   ImportStatus,
@@ -89,6 +90,7 @@ export interface ApiClient {
   createOffer(): Promise<Offer>;
   getOffer(id: string): Promise<Offer>;
   acceptOffer(id: string): Promise<{ offer: Offer; forecast: Forecast }>;
+  getEstimate(historyMonths?: number): Promise<Estimate>;
 
   listMessages(filter?: { invoice_id?: string; kind?: string }): Promise<Message[]>;
   getReminderSettings(): Promise<ReminderPolicy>;

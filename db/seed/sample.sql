@@ -117,6 +117,10 @@ JOIN counterparties c ON c.id = i.counterparty_id
 CROSS JOIN reminder_policies p
 WHERE c.name = 'Andreas Electric' AND i.status = 'sent' AND p.is_default;
 
+-- Spending categories of the suppliers, so their bills replace the estimate's predicted rent and insurance.
+UPDATE counterparties SET default_category = 'Rent' WHERE name = 'Studio Landlord';
+UPDATE counterparties SET default_category = 'Insurance' WHERE name = 'Cyprus Insurance';
+
 -- Payables: bills the company owes.
 INSERT INTO invoices (number, direction, counterparty_id, description, amount_cents, vat_cents,
                       issue_date, due_date, status, source, external_id)
@@ -145,29 +149,58 @@ FROM bank_connections WHERE subscription_id = 'sample-subscription';
 INSERT INTO balance_snapshots (bank_account_id, available_cents, current_cents, source)
 SELECT id, 100000, 100000, 'mock' FROM bank_accounts WHERE boc_account_id = 'sample-account-1';
 
--- Six months of history for the spending-by-category forecast and budgets.
+-- 24 months of bank history, made to look like a real studio's account: seasons (summer air
+-- conditioning, busy spring and autumn, a quiet winter), price changes (rent and internet went up),
+-- a part-time assistant hired 15 months ago with a 13th salary each December, several purchases a
+-- month, ads in some months, and one-offs (a laptop, yearly tax). The spending estimate learns from
+-- the last 6, 12, 18 or 24 months of it. Everything is fixed arithmetic on the month, so tests can
+-- rely on it.
+--
+-- This month (n = 0) holds only what has already happened: rows whose day is before today. There is
+-- no insurance this month, so the estimate shows it as late and the open INS-88213 bill covers it.
+-- Provisional tax was paid 11 and 23 months ago: the 24-month window expects it next month, 12 and
+-- 18 months count it once, 6 months does not see it.
 INSERT INTO bank_transactions (bank_account_id, boc_transaction_id, booked_date, dc_ind, amount_cents,
                                description, category)
 SELECT (SELECT id FROM bank_accounts WHERE boc_account_id = 'sample-account-1'),
-       'sample-' || m.n || '-' || t.category,
-       (date_trunc('month', kerdos_today()) - make_interval(months => m.n))::date + (t.day - 1),
-       CASE WHEN t.amount < 0 THEN 'debit' ELSE 'credit' END,
-       t.amount, t.description, t.category
-FROM generate_series(1, 6) AS m(n)
-CROSS JOIN LATERAL (VALUES
-    ('Rent',      1, -150000,                          'Studio rent'),
-    ('Utilities', 5, -(9000 + (m.n * 1700) % 4000),    'Electricity and internet'),
-    ('Software', 10,  -5900,                           'Design software'),
-    ('Supplies', 15, -(11000 + (m.n * 2300) % 9000),   'Materials'),
-    ('Income',   25,  95000,                           'Client payments')
-) AS t(category, day, amount, description);
-
-INSERT INTO bank_transactions (bank_account_id, boc_transaction_id, booked_date, dc_ind, amount_cents,
-                               description, category)
-SELECT (SELECT id FROM bank_accounts WHERE boc_account_id = 'sample-account-1'), 'sample-' || m.n || '-Insurance',
-       (date_trunc('month', kerdos_today()) - make_interval(months => m.n))::date + 19,
-       'debit', -60000, 'Insurance', 'Insurance'
-FROM (VALUES (3), (6)) AS m(n);
+       'sample-' || r.n || '-' || r.category || '-' || r.day,
+       r.m + (least(r.day, extract(day FROM r.m + interval '1 month' - interval '1 day')::integer) - 1),
+       CASE WHEN r.amount < 0 THEN 'debit' ELSE 'credit' END,
+       r.amount, r.description, r.category
+FROM (
+    SELECT mo.n, mo.m, t.*
+    FROM (SELECT g.n, (date_trunc('month', kerdos_today()) - make_interval(months => g.n))::date AS m
+          FROM generate_series(0, 24) AS g(n)) mo
+    CROSS JOIN LATERAL (SELECT extract(month FROM mo.m)::integer AS mon) c
+    CROSS JOIN LATERAL (VALUES
+        -- Rent went up a year ago.
+        ('Rent',       1, -CASE WHEN mo.n > 12 THEN 140000 ELSE 150000 END,                 'Studio rent',                 true),
+        -- Electricity peaks with summer air conditioning, and a little in winter.
+        ('Utilities',  6, -(7000 + CASE WHEN c.mon IN (7, 8) THEN 9000 WHEN c.mon IN (6, 9) THEN 5000
+                                        WHEN c.mon IN (1, 2) THEN 4000 WHEN c.mon IN (3, 12) THEN 2000 ELSE 0 END
+                                 + (mo.n * 1300) % 1500),                                   'EAC electricity',             true),
+        ('Utilities', 12, -CASE WHEN mo.n <= 8 THEN 4900 ELSE 4500 END,                      'Internet',                    true),
+        ('Software',  10, -5900,                                                             'Design software',             true),
+        ('Software',   3, -2500,                                                             'Accounting software',         mo.n <= 9),
+        -- Materials two or three times a month, more printing in the busy seasons.
+        ('Supplies',   4 + mo.n % 5,  -(4000 + (mo.n * 3700) % 6000),                        'Materials',                   true),
+        ('Supplies',  17 + mo.n % 6,  -(3000 + (mo.n * 2900) % 9000),                        'Materials',                   mo.n % 4 <> 1),
+        ('Supplies',  24, -(12000 + (mo.n * 1100) % 5000),                                   'Printing',                    c.mon IN (3, 4, 9, 10, 11)),
+        -- A part-time assistant since 15 months ago; the 13th salary is paid in December.
+        ('Salaries',  28, -CASE WHEN c.mon = 12 THEN 180000 ELSE 90000 END,                  'Assistant salary',            mo.n <= 15),
+        ('Other',     27, -(450 + (mo.n * 170) % 500),                                       'Bank charges',                true),
+        ('Other',     14, -(8000 + (mo.n * 2300) % 12000),                                   'Facebook ads',                mo.n IN (2, 5, 6, 9, 13, 17, 20)),
+        ('Other',      9, -135000,                                                           'New laptop',                  mo.n = 14),
+        ('Insurance', 20, -CASE WHEN mo.n > 12 THEN 57000 ELSE 60000 END,                    'Business insurance',          mo.n > 0 AND mo.n % 3 = 0),
+        ('Tax',       20, -CASE mo.n WHEN 11 THEN 200000 ELSE 185000 END,                    'Provisional tax',             mo.n IN (11, 23)),
+        -- Money in: client payments, quieter in winter, busier in spring and autumn.
+        ('Income',    12,  60000 + (mo.n * 4100) % 30000,                                    'Client payments',             true),
+        ('Income',    25,  CASE WHEN c.mon IN (12, 1, 2) THEN 50000 WHEN c.mon IN (3, 4, 9, 10, 11) THEN 140000 ELSE 95000 END
+                           + (mo.n * 2700) % 20000,                                          'Client payments',             true)
+    ) AS t(category, day, amount, description, active)
+    WHERE t.active
+) r
+WHERE r.n > 0 OR r.day < extract(day FROM kerdos_today());
 
 INSERT INTO budgets (month, category, amount_cents)
 SELECT date_trunc('month', kerdos_today() + interval '1 month')::date, category, amount

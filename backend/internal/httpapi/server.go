@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/counterparties", s.createCounterparty)
 	route("GET /api/debtors", s.debtors)
 	route("GET /api/forecast", s.forecast)
+	route("GET /api/estimate", s.estimate)
 	route("POST /api/financing/offers", s.createOffer)
 	route("GET /api/financing/offers/{id}", s.getOffer)
 	route("POST /api/financing/offers/{id}/accept", s.acceptOffer)
@@ -373,6 +374,16 @@ func (s *Server) forecast(w http.ResponseWriter, r *http.Request, _ app.User) er
 		return err
 	}
 	writeJSON(w, http.StatusOK, f)
+	return nil
+}
+
+// The spending estimate: advice only, never used for warnings or offers.
+func (s *Server) estimate(w http.ResponseWriter, r *http.Request, _ app.User) error {
+	e, err := s.App.Estimate(r.Context(), intQuery(r, "months", 6))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, e)
 	return nil
 }
 

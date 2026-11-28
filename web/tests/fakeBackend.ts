@@ -3,6 +3,7 @@ import type {
   AuthStatus,
   Dashboard,
   Debtor,
+  Estimate,
   Forecast,
   ImportStatus,
   Invoice,
@@ -60,10 +61,47 @@ const forecast: Forecast = {
   horizon_days: 30,
   start_balance_cents: 500000,
   points: [0, 10, 20, 30].map((day, i) => ({ day, date: `2026-12-${String(i * 3 + 1).padStart(2, "0")}`, balance_cents: 500000 - i * 90000 })),
-  events: [{ day: 12, date: "2026-12-10", amount_cents: -120000, kind: "payable", label: "Rent", invoice_id: null, cashflow_id: null }],
+  events: [
+    { day: 12, date: "2026-12-10", amount_cents: -120000, kind: "payable", label: "Rent", invoice_id: null, cashflow_id: null, category: "Rent" },
+  ],
   shortfall: null,
   headline: "Your balance stays positive for the next 30 days.",
   method: "Open invoices on their due dates plus recurring cash flows.",
+};
+
+const estimate: Estimate = {
+  status: "ready",
+  history_months: 6,
+  history_options: [6, 12, 18, 24],
+  months_have: 24,
+  months_needed: 0,
+  today,
+  horizon_days: 90,
+  start_balance_cents: 500000,
+  hard_points: forecast.points,
+  events: forecast.events,
+  band: [
+    { day: 0, date: "2026-11-28", low_cents: 500000, high_cents: 500000 },
+    { day: 30, date: "2026-12-28", low_cents: 350000, high_cents: 390000 },
+    { day: 60, date: "2027-01-27", low_cents: 200000, high_cents: 280000 },
+    { day: 90, date: "2027-02-26", low_cents: 50000, high_cents: 170000 },
+  ],
+  costs: [
+    {
+      day: 7,
+      date: "2026-12-05",
+      category: "Utilities",
+      rhythm: "monthly",
+      every_months: 1,
+      low_cents: 9500,
+      high_cents: 12400,
+      late: false,
+      reason: "Utilities every month, €95 to €124",
+    },
+  ],
+  covered: [{ date: "2026-12-01", category: "Rent", covered_by: "Studio Landlord · Studio rent" }],
+  lowest: { date: "2027-02-26", low_cents: 50000, high_cents: 170000 },
+  method: "Starts from the Forecast.",
 };
 
 const debtor: Debtor = {
@@ -125,6 +163,7 @@ const answers: Record<string, unknown> = {
   "GET /api/invoices": { invoices: [invoice] },
   "GET /api/debtors": { debtors: [debtor] },
   "GET /api/forecast": forecast,
+  "GET /api/estimate": estimate,
   "GET /api/reminders/mine": reminders,
   "GET /api/reminders/schedule": { reminders: [] },
   "GET /api/messages": { messages: [] },

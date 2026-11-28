@@ -98,7 +98,8 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `POST /api/invoices/{id}/cancel` | Cancel an open invoice; its number is not reused |
 | `GET /api/counterparties` · `POST /api/counterparties {name, email, aliases}` | Clients and suppliers |
 | `GET /api/debtors` | Who owes what (open, non-financed invoices) |
-| `GET /api/forecast?horizon=30` | Daily points, events, `shortfall`, `headline`, `method` |
+| `GET /api/forecast?horizon=30` | Daily points, events (each with a `category`: `Income`, the bill's or cash flow's spending category, or `Uncategorised`), `shortfall`, `headline`, `method` |
+| `GET /api/estimate?months=6` | The spending estimate, advice only (nothing else reads it). `months` is the history it learns from: 6 (default), 12, 18 or 24; anything else is a 400. `status` is `collecting` until there are that many full months of bank history (`months_have`, at most 24, and `months_needed`), then `ready`. `history_months`, `history_options`, `hard_points` (the 30-day Forecast), `events` (its known money in and out over all 90 days, with categories, so the page can leave categories out), `band` (90 days of `low_cents`/`high_cents`), `costs` (predicted spending with `rhythm`, `reason`, `late`), `covered` (predicted costs a known bill or cash flow replaces), `lowest`, `method`. Rules: `estimate_costs()` in `db/migrations/000012_estimate_rules.up.sql` |
 | `POST /api/financing/offers` · `GET …/{id}` · `POST …/{id}/accept` | Offer to cover the shortfall; accepting works once and pays out (simulated) |
 | `GET /api/messages?invoice_id=&kind=` | The email log |
 | `POST /api/messages/{id}/retry` | Send a failed email again, at once (after fixing the SMTP settings, say). Only `failed` emails |

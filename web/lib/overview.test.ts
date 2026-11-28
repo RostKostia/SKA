@@ -22,6 +22,7 @@ const event = (day: number, kind: ForecastEvent["kind"], amount_cents: number): 
   label: `${kind} ${day}`,
   invoice_id: null,
   cashflow_id: null,
+  category: kind === "receivable" ? "Income" : "Uncategorised",
 });
 
 function dashboard(debtors: Debtor[], events: ForecastEvent[]): Dashboard {
