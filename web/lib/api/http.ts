@@ -9,6 +9,7 @@ import type {
   Debtor,
   Forecast,
   Invoice,
+  JiniusStatus,
   Message,
   MyReminderSettings,
   MyReminders,
@@ -106,6 +107,11 @@ export function createHttpApi(opts: Options): ApiClient {
       (await call<{ invoices: Invoice[] }>("GET", "/invoices", { query: filter })).invoices,
     remindInvoice: (id) => call<Message>("POST", `/invoices/${enc(id)}/remind`),
     cancelInvoice: (id) => call<Invoice>("POST", `/invoices/${enc(id)}/cancel`),
+    getJinius: () => call<JiniusStatus>("GET", "/me/jinius"),
+    connectJinius: (input) => call<JiniusStatus>("PUT", "/me/jinius", { body: input }),
+    disconnectJinius: async () => {
+      await call("DELETE", "/me/jinius");
+    },
     getMyReminders: () => call<MyReminders>("GET", "/reminders/mine"),
     saveMyReminders: (settings) => call<MyReminderSettings>("PUT", "/reminders/mine", { body: settings }),
     saveReminderTemplate: async (wording) => {

@@ -8,6 +8,7 @@ import type {
   Direction,
   Forecast,
   Invoice,
+  JiniusStatus,
   Message,
   MyReminderSettings,
   MyReminders,
@@ -60,6 +61,9 @@ export interface ApiClient {
   listInvoices(filter?: { direction?: Direction; status?: string }): Promise<Invoice[]>;
   remindInvoice(id: string): Promise<Message>;
   cancelInvoice(id: string): Promise<Invoice>;
+  getJinius(): Promise<JiniusStatus>;
+  connectJinius(input: { environment: string; client_id: string; client_secret: string }): Promise<JiniusStatus>;
+  disconnectJinius(): Promise<void>;
   getMyReminders(): Promise<MyReminders>;
   saveMyReminders(settings: Omit<MyReminderSettings, "custom">): Promise<MyReminderSettings>;
   saveReminderTemplate(wording: { kind: string; tone: string; subject: string; body: string }): Promise<void>;

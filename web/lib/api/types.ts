@@ -76,6 +76,21 @@ export type Invoice = {
   paid_at: string | null;
 };
 
+// A user's Jinius account. The client secret is never part of it: only a mask.
+export type JiniusStatus = {
+  connected: boolean;
+  environment?: "integration" | "production";
+  client_id?: string;
+  secret_mask?: string;
+  status?: "connected" | "failed";
+  last_error?: string;
+  connected_at?: string;
+  last_checked_at?: string;
+  legal_entity?: string;
+  ready: boolean; // this server can store a Jinius secret
+  production: boolean; // this server knows the production address
+};
+
 // A user's own reminder schedule. custom is false while these are only the starting values.
 export type MyReminderSettings = {
   enabled: boolean;

@@ -186,6 +186,20 @@ describe("createHttpApi (accounts)", () => {
     expect(JSON.parse(calls[3].body!)).toEqual({ invoice_ids: ["i1", "i2"], rule: { every_days: 7 } });
   });
 
+  it("reads, saves and removes the Jinius connection", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ connected: true, secret_mask: "••••••••" }));
+    const client = api(fetchImpl);
+    expect(await client.getJinius()).toMatchObject({ connected: true });
+    await client.connectJinius({ environment: "integration", client_id: "id", client_secret: "shh" });
+    await client.disconnectJinius();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET http://go:8080/api/me/jinius",
+      "PUT http://go:8080/api/me/jinius",
+      "DELETE http://go:8080/api/me/jinius",
+    ]);
+    expect(JSON.parse(calls[1].body!)).toEqual({ environment: "integration", client_id: "id", client_secret: "shh" });
+  });
+
   it("reads and uses the opt-out link", async () => {
     const { calls, fetchImpl } = fakeFetch(() => json({ client: "Maria", company: "Studio", opted_out: false }));
     expect(await api(fetchImpl).getOptOut("tok")).toMatchObject({ client: "Maria" });

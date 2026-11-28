@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/RostKostia/SKA/backend/internal/ai"
@@ -39,6 +40,13 @@ type App struct {
 	// Clock is the time automatic reminders are held against their owner's quiet hours. The server
 	// sets it; when nil (in tests) reminders are never held back.
 	Clock func() time.Time
+
+	// Jinius: where its integration and production APIs are, and the key that encrypts a user's
+	// stored client secret. Without SecretKey nobody can connect a Jinius account.
+	JiniusURL           string // empty means the integration environment
+	JiniusProductionURL string // empty means production cannot be chosen
+	SecretKey           []byte
+	jiniusTokens        sync.Map // user id -> *tokenEntry, so a connected user never re-enters credentials
 
 	kick chan struct{}
 }

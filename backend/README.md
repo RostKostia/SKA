@@ -54,6 +54,12 @@ On Windows PowerShell, see [Windows (PowerShell)](../project-description.md#wind
 | `KERDOS_BANK` | `mock` | `boc` uses the BoC sandbox, with the `BOC_*` settings below |
 | `BOC_BASE_URL`, `BOC_CLIENT_ID`, `BOC_CLIENT_SECRET`, `BOC_REDIRECT_URI` | sandbox URL | `BOC_REDIRECT_URI` must be `http://localhost:8080/api/bank/callback`, registered exactly like that on the BoC portal |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | "Continue with Google". Empty means email and password only |
+| `KERDOS_SECRET_KEY` | empty | Base64 of 32 bytes (`openssl rand -base64 32`). Encrypts stored credentials: a user's Jinius client secret. Empty means nobody can connect a Jinius account |
+| `JINIUS_BASE_URL` | `https://api.integration.platform.cy` | Jinius's integration environment |
+| `JINIUS_PRODUCTION_URL` | empty | Jinius's production API address. The integration guide does not publish it, so production can be chosen only when this is set |
+| `KERDOS_SECRET_KEY` | empty | Base64 of 32 bytes (`openssl rand -base64 32`). Encrypts stored credentials: a user's Jinius client secret. Empty means nobody can connect a Jinius account |
+| `JINIUS_BASE_URL` | `https://api.integration.platform.cy` | Jinius's integration environment |
+| `JINIUS_PRODUCTION_URL` | empty | Jinius's production API address. The integration guide does not publish it, so production can be chosen only when this is set |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8080/api/auth/google/callback` | Must be listed exactly like that under the Google client's authorized redirect URIs |
 
 ## Endpoints
@@ -126,6 +132,18 @@ Each user sets how reminders go out for the invoices they created (`invoices.cre
 - **Stop rules.** A reminder is dropped right before sending if the invoice was paid, voided (cancelled) or financed, or the client opted out. A reminder slot is never sent twice (its dedupe key). `outbound_messages` is the log.
 - **Opt-out.** Every reminder email ends with a link to `/unsubscribe/{token}`; opting out stops reminders to that client.
 
+## Connecting a Jinius account
+
+Jinius has no user login: it uses OAuth2 client credentials. In the profile a user enters the environment (integration or production), the client id and the client secret. On save the server requests a token (`POST /oauth/token`, form-urlencoded, `grant_type=client_credentials`) and only if Jinius accepts it stores the connection. The secret is encrypted with AES-256-GCM (`internal/seal`, key from `KERDOS_SECRET_KEY`); it never reaches the browser (reads return `secret_mask`), logs, the audit log or the database in plain text. Disconnecting deletes it.
+
+The server keeps the access token and asks for a new one a minute before it expires (5 minutes when the answer has no `expires_in`), so a connected user never enters credentials again, even after a restart (`App.JiniusToken` decrypts the stored secret). TODO: the legal entity the account belongs to is not shown yet, because the integration reference does not say how to ask for the account's own entity.
+
+## Connecting a Jinius account
+
+Jinius has no user login: it uses OAuth2 client credentials. In the profile a user enters the environment (integration or production), the client id and the client secret. On save the server requests a token (`POST /oauth/token`, form-urlencoded, `grant_type=client_credentials`) and only if Jinius accepts it stores the connection. The secret is encrypted with AES-256-GCM (`internal/seal`, key from `KERDOS_SECRET_KEY`); it never reaches the browser (reads return `secret_mask`), logs, the audit log or the database in plain text. Disconnecting deletes it.
+
+The server keeps the access token and asks for a new one a minute before it expires (5 minutes when the answer has no `expires_in`), so a connected user never enters credentials again, even after a restart (`App.JiniusToken` decrypts the stored secret). TODO: the legal entity the account belongs to is not shown yet, because the integration reference does not say how to ask for the account's own entity.
+
 ## Emails
 
 Every email is a row in `outbound_messages`, which is both the log and the send queue. Just before sending, Kerdos checks the invoice again: an email for a cancelled invoice is never sent, and neither is a reminder for an invoice that has been paid or financed. Those rows become `cancelled`, with the reason in `error`.
@@ -195,6 +213,8 @@ docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000004_confirmed_payments.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000005_user_reminders.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000006_campaign_chats.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000007_jinius_connections.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000007_jinius_connections.up.sql
 KERDOS_TEST_DATABASE_URL="postgres://kerdos:<password>@127.0.0.1:5432/kerdos_test?sslmode=disable" go test ./internal/httpapi/
 ```
 

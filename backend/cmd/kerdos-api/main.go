@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"github.com/RostKostia/SKA/backend/internal/httpapi"
 	"github.com/RostKostia/SKA/backend/internal/jinius"
 	"github.com/RostKostia/SKA/backend/internal/mail"
+	"github.com/RostKostia/SKA/backend/internal/seal"
 )
 
 func main() {
@@ -67,6 +69,14 @@ func run(log *slog.Logger) error {
 	}
 	if cfg.AnthropicAPIKey != "" {
 		a.Parser = &ai.Claude{APIKey: cfg.AnthropicAPIKey, Model: cfg.AnthropicModel, BaseURL: cfg.AnthropicBaseURL, HTTP: httpClient, Log: log}
+	}
+	a.JiniusURL, a.JiniusProductionURL = cfg.JiniusBaseURL, cfg.JiniusProductionURL
+	if cfg.SecretKey != "" {
+		key, err := seal.ParseKey(cfg.SecretKey)
+		if err != nil {
+			return fmt.Errorf("KERDOS_SECRET_KEY: %w (make one with: openssl rand -base64 32)", err)
+		}
+		a.SecretKey = key
 	}
 	if cfg.SMTPHost != "" {
 		a.Mailer = mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}

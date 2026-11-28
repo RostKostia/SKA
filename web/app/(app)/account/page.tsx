@@ -3,6 +3,7 @@ import { Suspense, type CSSProperties } from "react";
 import { changePassword, linkGoogle, signOut, signOutEverywhere, unlinkGoogle, updateProfile } from "@/app/(app)/actions";
 import { Field } from "@/components/AuthCard";
 import { apiErrorView } from "@/components/ErrorPanel";
+import { JiniusCard } from "@/components/JiniusCard";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/Badge";
@@ -137,6 +138,10 @@ async function AccountPageContent() {
           )}
         </CardContent>
       </Card>
+
+      <Suspense fallback={null}>
+        <JiniusCard returnTo="/account" className="reveal" style={step(5)} />
+      </Suspense>
 
       {accounts ? (
         <Card className="reveal" style={step(5)} aria-labelledby="sessions-title">

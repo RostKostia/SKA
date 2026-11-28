@@ -199,6 +199,26 @@ export async function applyReminders(data: FormData) {
   });
 }
 
+// Jinius has no user login: connecting an account means a client id and secret, checked with a token
+// request on the server. The secret is sent once and never comes back.
+export async function connectJinius(data: FormData) {
+  await run(data, async () => {
+    await getApi().connectJinius({
+      environment: text(data, "environment"),
+      client_id: text(data, "client_id"),
+      client_secret: String(data.get("client_secret") ?? ""),
+    });
+    return "Connected to Jinius. Your credentials work.";
+  });
+}
+
+export async function disconnectJinius(data: FormData) {
+  await run(data, async () => {
+    await getApi().disconnectJinius();
+    return "Disconnected from Jinius. Your stored credentials were deleted.";
+  });
+}
+
 // The opt-out page: the client's own choice, so it needs no sign-in.
 export async function optOutOfReminders(data: FormData) {
   await run(data, async () => {
