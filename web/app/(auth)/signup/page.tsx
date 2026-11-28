@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { continueWithGoogle, signUp } from "@/app/(auth)/actions";
-import { AuthCard, AuthCardFallback, Field, OrDivider } from "@/components/AuthCard";
+import { AuthCard, AuthCardFallback, Field, GoogleSignIn } from "@/components/AuthCard";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { FlashBanner } from "@/components/FlashBanner";
 import { Button } from "@/components/ui/Button";
@@ -62,16 +62,10 @@ async function SignUpContent({ searchParams }: { searchParams: Promise<Params> }
   return (
     <AuthCard title={title} description={description}>
       <FlashBanner className="" />
-      {status.google ? (
-        <>
-          <form action={continueWithGoogle} className="grid">
-            <input type="hidden" name="invite" value={params.invite ?? ""} />
-            <input type="hidden" name="next" value="/" />
-            <Button type="submit">Continue with Google</Button>
-          </form>
-          <OrDivider>or choose a password</OrDivider>
-        </>
-      ) : null}
+      <GoogleSignIn configured={status.google} action={continueWithGoogle} divider="or choose a password">
+        <input type="hidden" name="invite" value={params.invite ?? ""} />
+        <input type="hidden" name="next" value="/" />
+      </GoogleSignIn>
       <form action={signUp} className="grid gap-4">
         <input type="hidden" name="invite" value={params.invite ?? ""} />
         <Field label="Your name">

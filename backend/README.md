@@ -160,7 +160,7 @@ With `KERDOS_AUTH=accounts`, every `/api` route except the public ones above nee
 - **Sessions** are random tokens, stored as hashes, valid for 30 days. The browser gets an httpOnly `kerdos_session` cookie (SameSite=Lax), and the API refuses state-changing requests that a browser sends from another website. The web app's server forwards the cookie; other clients can send `Authorization: Bearer <token>`.
 - **Removing a member** stops them signing in and ends their sessions. Their history stays. Invited back, they get their old account.
 
-To turn on Google sign-in:
+To turn on Google sign-in (the full guide, with what the buttons do when it is off, is in [docs/google-signin.md](../docs/google-signin.md)):
 
 1. In the Google Cloud console, open Google Auth Platform, register the app if asked, then go to Clients, choose Create client and pick Web application.
 2. Under Authorized redirect URIs, add `http://localhost:8080/api/auth/google/callback` exactly (it can take a few minutes to apply).
