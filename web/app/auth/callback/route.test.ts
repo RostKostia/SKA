@@ -40,6 +40,12 @@ describe("GET /auth/callback", () => {
     expect(location(await call("login_code=abc&next=%2F%2Fevil.example")).toString()).toBe("http://localhost:3000/");
   });
 
+  it("says Google Drive is connected when it comes back from the Sheets connection", async () => {
+    const to = location(await call("google=drive_connected&next=%2Faccount&link=1"));
+    expect([to.pathname, to.searchParams.get("notice")]).toEqual(["/account", "Google Drive is connected. You can export to and import from Google Sheets now."]);
+    expect(backend.codes).toEqual([]);
+  });
+
   it("shows Google's error on the sign-in page, or on the account page when linking", async () => {
     let to = location(await call("auth_error=invite_required&auth_message=Ask+the+owner"));
     expect([to.pathname, to.searchParams.get("error")]).toEqual(["/login", "Ask the owner"]);

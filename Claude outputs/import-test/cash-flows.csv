@@ -1,0 +1,6 @@
+Label,In or out,Amount,Next date,Repeats,Until,Category
+Salaries,out,2400.00,01/12/2026,monthly,,salary
+13th salary,out,2400.00,20/12/2026,once,,salary
+VAT payment,out,850.00,10/01/2027,once,,tax
+Studio sublet,in,300.00,05/12/2026,monthly,31/05/2027,other
+Maria Savva deposit balance,in,450.00,15/12/2026,once,,income

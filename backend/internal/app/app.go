@@ -19,6 +19,8 @@ import (
 	"github.com/RostKostia/SKA/backend/internal/google"
 	"github.com/RostKostia/SKA/backend/internal/jinius"
 	"github.com/RostKostia/SKA/backend/internal/mail"
+	"github.com/RostKostia/SKA/backend/internal/sealed"
+	"github.com/RostKostia/SKA/backend/internal/sheets"
 )
 
 type App struct {
@@ -29,6 +31,8 @@ type App struct {
 	Mailer    mail.Mailer
 	BoC       *boc.Client    // nil when KERDOS_BANK=mock
 	Google    *google.Client // nil when GOOGLE_CLIENT_ID is unset: no "Continue with Google"
+	TokenBox  *sealed.Box    // nil when KERDOS_TOKEN_KEY is unset: Google Drive access can't be stored, so no Sheets export
+	Sheets    *sheets.Client // the Google Sheets API, for the export
 	// ReturnOrigins are where a Google sign-in may send the browser back to: the frontend and
 	// this server (the mockup), as scheme://host[:port].
 	ReturnOrigins []string

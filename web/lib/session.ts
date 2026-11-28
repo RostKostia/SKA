@@ -4,6 +4,9 @@ import { SESSION_COOKIE } from "./api/config";
 // The team page shows a new invitation's link from this short-lived cookie (path /team).
 export const INVITE_LINK_COOKIE = "kerdos_invite_link";
 
+// The account page shows the last Google Sheets import preview from this short-lived cookie (path /account).
+export const IMPORT_PREVIEW_COOKIE = "kerdos_import_preview";
+
 // The session lasts 30 days, like the backend's.
 export const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
 

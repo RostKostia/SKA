@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Suspense, type CSSProperties } from "react";
 import { changePassword, linkGoogle, signOut, signOutEverywhere, unlinkGoogle, updateProfile } from "@/app/(app)/actions";
 import { Field } from "@/components/AuthCard";
@@ -10,8 +11,13 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { getApi } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
+import type { ImportStatus, SheetsStatus } from "@/lib/api/types";
 import { initials, roleLabel } from "@/lib/account";
 import { formatDate } from "@/lib/format";
+import { readStoredPreview } from "@/lib/importPreview";
+import { IMPORT_PREVIEW_COOKIE } from "@/lib/session";
+import { SheetsCard } from "./SheetsCard";
 
 export const metadata: Metadata = { title: "Account · Kerdos" };
 
@@ -28,6 +34,24 @@ async function AccountPageContent() {
   const [me, status] = data;
   const accounts = status.mode === "accounts";
   const signsInWith = [me.has_password && "password", me.google_linked && "Google"].filter(Boolean).join(" and ");
+
+  // Google Sheets export and import are for the owner only.
+  const owner = me.role === "admin";
+  let sheets: SheetsStatus | null = null;
+  let imports: ImportStatus | null = null;
+  let sheetsProblem: string | undefined;
+  if (owner) {
+    try {
+      [sheets, imports] = await Promise.all([api.getSheetsStatus(), api.getImportStatus()]);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      sheetsProblem =
+        error.code === "not_found"
+          ? "The backend that's running doesn't have Google Sheets yet. Restart it with the latest code."
+          : error.message;
+    }
+  }
+  const preview = owner ? readStoredPreview((await cookies()).get(IMPORT_PREVIEW_COOKIE)?.value) : null;
 
   return (
     <div className="grid max-w-xl grid-cols-[minmax(0,1fr)] gap-6">
@@ -138,8 +162,10 @@ async function AccountPageContent() {
         </CardContent>
       </Card>
 
+      {owner ? <SheetsCard style={step(5)} sheets={sheets} imports={imports} problem={sheetsProblem} preview={preview} /> : null}
+
       {accounts ? (
-        <Card className="reveal" style={step(5)} aria-labelledby="sessions-title">
+        <Card className="reveal" style={step(6)} aria-labelledby="sessions-title">
           <CardHeader>
             <CardTitle id="sessions-title">Signing out</CardTitle>
           </CardHeader>
