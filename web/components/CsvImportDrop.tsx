@@ -19,11 +19,10 @@ type State =
 
 const TEMPLATES = [
   { kind: "clients", label: "clients" },
-  { kind: "payments", label: "payments" },
   { kind: "cashflows", label: "cash flows" },
 ];
 
-// Drop a CSV of clients and suppliers, payments or cash flows (or choose one): Kerdos shows what
+// Drop a CSV of clients and suppliers or cash flows (or choose one): Kerdos shows what
 // importing it would do, and imports it on one more click. Nothing changes before that click.
 export function CsvImportDrop({ className }: { className?: string }) {
   const router = useRouter();
@@ -100,7 +99,7 @@ export function CsvImportDrop({ className }: { className?: string }) {
         )}
       >
         <p className="text-muted">
-          {busy ? "Checking the file…" : "Drop a CSV of clients and suppliers, payments or cash flows here to import it."}
+          {busy ? "Checking the file…" : "Drop a CSV of clients and suppliers or cash flows here to import it."}
           <span className="block text-xs">
             Templates:{" "}
             {TEMPLATES.map((t, i) => (

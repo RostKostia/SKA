@@ -68,13 +68,13 @@ var importTabs = []struct {
 		{"Other names", "Other names the chat should recognise, separated by commas: Kostas, Κώστας.", false, nil, false},
 		{"Language", "Language of emails to them: en, el or ru. Empty: the business's language.", false, []string{"en", "el", "ru"}, false},
 	}},
+	// Payments are never imported (an invoice is paid only when the client confirms it), so new
+	// spreadsheets and CSV templates have no Payments tab. These columns only let Kerdos recognise
+	// a Payments tab in an older spreadsheet, or a payments CSV, and refuse it with a clear error.
 	{importPaymentsTab, []importCol{
-		{"Invoice", "Required. The number of an invoice already in Kerdos, such as KRD-2026-0004 or a supplier's number.", true, nil, true},
-		{"Client or supplier", "Needed only when two invoices have the same number (supplier invoices).", false, nil, false},
-		{"Date", "Required. When the money arrived or left, like 28/11/2026. Not after today.", true, nil, false},
-		{"Amount", "Required. In euros. Not more than is still owed on the invoice.", true, nil, false},
-		{"Method", "bank transfer (if empty), cash or other.", false, []string{"bank transfer", "cash", "other"}, false},
-		{"Reference", "The bank reference, if any. Helps spot the same payment imported twice.", false, nil, true},
+		{"Invoice", "", true, nil, true},
+		{"Date", "", true, nil, false},
+		{"Amount", "", true, nil, false},
 	}},
 	{importCashflowsTab, []importCol{
 		{"Label", "Required. What it is: Studio rent, Salaries, Maria's deposit.", true, nil, false},
@@ -88,11 +88,11 @@ var importTabs = []struct {
 }
 
 var importHelp = []string{
-	"1. Fill in Clients & suppliers, Payments and Cash flows from row 2. Leave a tab empty if there's nothing for it.",
+	"1. Fill in Clients & suppliers and Cash flows from row 2. Leave a tab empty if there's nothing for it.",
 	"2. Ask Kerdos for a preview. It writes what it would do in each row's Kerdos result cell: Will add, Will update, No change, Skipped or Error. Nothing changes in Kerdos yet.",
 	"3. Fix any row marked Error, preview again, then apply. Apply imports every row or none.",
 	"Clients & suppliers are matched by name. Filled-in cells update an existing one; empty cells leave it as it is.",
-	"Payments can't be imported: an invoice is paid only when the client confirms it, through Jinius or by accepting their \"I paid\". Leave this tab empty.",
+	"Payments aren't imported: an invoice is paid only when the client confirms it, through Jinius or by accepting their \"I paid\" in Kerdos.",
 	"Cash flows are money in or out that isn't an invoice: rent, salaries, a deposit. Kerdos counts them in the cash forecast.",
 	"Type dates like 28/11/2026 and amounts in euros, like 1500 or 1,500.00.",
 	"Importing the same rows again is safe: rows already in Kerdos are skipped.",
@@ -105,6 +105,9 @@ func importTemplateTabs() []sheets.TemplateTab {
 	}
 	tabs := []sheets.TemplateTab{help}
 	for _, t := range importTabs {
+		if t.title == importPaymentsTab {
+			continue // never imported: see importTabs
+		}
 		tt := sheets.TemplateTab{Title: t.title, Choices: map[int][]string{}}
 		for i, c := range t.cols {
 			tt.Headers = append(tt.Headers, c.header)
@@ -226,7 +229,6 @@ type clientOp struct {
 	Changed                         []string `json:",omitempty"`
 }
 
-
 type cashOp struct {
 	Label, Dir, Category, Next, Until, Repeats string
 	Cents                                      int64
@@ -253,7 +255,9 @@ func (a *App) plan(ctx context.Context, q querier, book sheets.Book) ([]importOp
 		rt, ok := book.Tabs[def.title]
 		it := importTab{title: def.title, tab: rt, missing: !ok}
 		if !ok {
-			tabs = append(tabs, it)
+			if def.title != importPaymentsTab { // new spreadsheets have no Payments tab, and shouldn't
+				tabs = append(tabs, it)
+			}
 			continue
 		}
 		var header []any

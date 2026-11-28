@@ -21,12 +21,13 @@ import (
 const maxCSVBytes = 700 << 10
 
 var (
-	errCSVEmpty    = badRequest("csv_empty", "The file is empty.")
-	errCSVTooBig   = badRequest("csv_too_big", "The file is too big: import at most a few thousand rows at a time.")
-	errCSVNotText  = badRequest("csv_not_text", "This doesn't look like a CSV file. Save it as CSV (UTF-8) and try again.")
-	errCSVUnknown  = badRequest("csv_unknown", "Kerdos couldn't tell what this file holds. Its first row needs the column names of clients and suppliers (Name, Email…), payments (Invoice, Date, Amount…) or cash flows (Label, In or out, Amount, Next date…). Download a template to start from.")
-	errCSVBadKind  = badRequest("csv_kind", "kind must be clients, payments or cashflows.")
-	csvKinds       = map[string]string{"clients": importClientsTab, "payments": importPaymentsTab, "cashflows": importCashflowsTab}
+	errCSVEmpty   = badRequest("csv_empty", "The file is empty.")
+	errCSVTooBig  = badRequest("csv_too_big", "The file is too big: import at most a few thousand rows at a time.")
+	errCSVNotText = badRequest("csv_not_text", "This doesn't look like a CSV file. Save it as CSV (UTF-8) and try again.")
+	errCSVUnknown = badRequest("csv_unknown", "Kerdos couldn't tell what this file holds. Its first row needs the column names of clients and suppliers (Name, Email…) or cash flows (Label, In or out, Amount, Next date…). Download a template to start from.")
+	errCSVBadKind = badRequest("csv_kind", "kind must be clients or cashflows.")
+	// The CSV templates: no payments, which are never imported (see importTabs).
+	csvKinds       = map[string]string{"clients": importClientsTab, "cashflows": importCashflowsTab}
 	csvRequiredFor = map[string][]string{} // tab → required headers, lower case
 )
 

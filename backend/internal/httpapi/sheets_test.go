@@ -331,6 +331,9 @@ func TestSheetsExport(t *testing.T) {
 		purchases.Value(rr, col(purchases, "Line")) != "" {
 		t.Errorf("rent bill: %v", purchases.Table())
 	}
+	if pays := doc.Tab("Payments"); pays.Find("Confirmed by", "Sample data") < 0 {
+		t.Errorf("payments don't say how they were confirmed: %v", pays.Table())
+	}
 	if n := len(doc.Tab("Forecast").Table()) - 1; n != 31 {
 		t.Errorf("forecast rows: %d", n)
 	}

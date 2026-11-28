@@ -131,12 +131,20 @@ func TestSheetsImport(t *testing.T) {
 	}
 	id := strings.TrimSuffix(strings.TrimPrefix(tpl.URL, "https://docs.google.com/spreadsheets/d/"), "/edit")
 	doc := fs.Doc(id)
-	if strings.Join(doc.Titles(), "|") != "How to import|Clients & suppliers|Payments|Cash flows" {
+	// No Payments tab: payments are never imported.
+	if strings.Join(doc.Titles(), "|") != "How to import|Clients & suppliers|Cash flows" {
 		t.Fatalf("template tabs: %v", doc.Titles())
 	}
-	if doc.Tab("Payments").Value(0, 0) != "Invoice" || doc.Tab("Payments").Column("Kerdos result") < 0 || doc.Tab("Payments").Frozen != 1 ||
-		len(doc.Tab("Payments").Locks) != 1 || doc.Tab("Payments").Locks[0] != sheets.HeaderNote || doc.Tab("How to import").Locks[0] != sheets.LockNote {
-		t.Errorf("template layout: %v %v", doc.Tab("Payments").Table(), doc.Tab("Payments").Locks)
+	if doc.Tab("Cash flows").Value(0, 0) != "Label" || doc.Tab("Cash flows").Column("Kerdos result") < 0 || doc.Tab("Cash flows").Frozen != 1 ||
+		len(doc.Tab("Cash flows").Locks) != 1 || doc.Tab("Cash flows").Locks[0] != sheets.HeaderNote || doc.Tab("How to import").Locks[0] != sheets.LockNote {
+		t.Errorf("template layout: %v %v", doc.Tab("Cash flows").Table(), doc.Tab("Cash flows").Locks)
+	}
+	var help []string
+	for _, row := range doc.Tab("How to import").Table() {
+		help = append(help, row[0])
+	}
+	if text := strings.Join(help, " "); strings.Contains(text, "Clients & suppliers, Payments") || !strings.Contains(text, "Payments aren't imported") {
+		t.Errorf("How to import: %q", text)
 	}
 	var again struct {
 		URL     string `json:"url"`
@@ -154,6 +162,9 @@ func TestSheetsImport(t *testing.T) {
 		return float64(today.AddDate(0, 0, days).Sub(time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)) / (24 * time.Hour))
 	}
 	clients, payments, cash := "Clients & suppliers", "Payments", "Cash flows"
+	// A spreadsheet made before payments were turned off still has a Payments tab: its rows are refused.
+	fs.AddTab(id, payments, "")
+	fs.Type(id, payments, 0, "Invoice", "Client or supplier", "Date", "Amount", "Method", "Reference", "Kerdos result")
 	fs.Type(id, clients, 1, "Μαρία Σάββα", "maria@example.com", 99123456.0, "CY10203040X", "Maria, Μαρία", "el")
 	fs.Type(id, clients, 2, "elena's bakery", "", "+357 22 000000", "", "Elena, Elena B.", "")
 	fs.Type(id, clients, 3, "", "not-an-email")
@@ -381,7 +392,10 @@ func TestCSVImport(t *testing.T) {
 	}
 
 	// Templates: the header row only.
-	req, _ := http.NewRequest("GET", srv.URL+"/api/imports/csv/template?kind=payments", nil)
+	if code := errCode(t, owner, "GET", "/api/imports/csv/template?kind=payments", nil, 400); code != "csv_kind" {
+		t.Errorf("payments template: %s", code)
+	}
+	req, _ := http.NewRequest("GET", srv.URL+"/api/imports/csv/template?kind=cashflows", nil)
 	req.Header.Set("Authorization", "Bearer "+owner.token)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -389,8 +403,8 @@ func TestCSVImport(t *testing.T) {
 	}
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != 200 || string(body) != "\ufeffInvoice,Client or supplier,Date,Amount,Method,Reference\n" ||
-		!strings.Contains(res.Header.Get("Content-Disposition"), "kerdos-import-payments.csv") {
+	if res.StatusCode != 200 || string(body) != "\ufeffLabel,In or out,Amount,Next date,Repeats,Until,Category\n" ||
+		!strings.Contains(res.Header.Get("Content-Disposition"), "kerdos-import-cashflows.csv") {
 		t.Errorf("template: %d %q %q", res.StatusCode, body, res.Header.Get("Content-Disposition"))
 	}
 }
