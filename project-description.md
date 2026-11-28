@@ -27,7 +27,7 @@ Cafés, tradespeople and freelancers rarely fail for lack of customers. They fai
 3. **Warns you before you go negative.** The forecast combines the bank balance, upcoming bills, and each unpaid invoice on the day *that client* usually pays: "In 12 days you'll be €800 negative."
 4. **Lets you act early.** When a gap is coming, the owner sees who owes what and can remind any client at once.
 
-Planned after the first brief, not built yet: Google sign-in, Google Sheets sync and export (only the CSV export exists so far), Gmail reminders with editable templates and an optional Claude draft, and a spending forecast by category against a monthly budget (alert above 80%). The cash-gap forecast stays the headline.
+Planned after the first brief, not built yet: Gmail reminders with editable templates and an optional Claude draft, and a spending forecast by category against a monthly budget (alert above 80%). The cash-gap forecast stays the headline.
 
 **Out of scope:** physical cash in the till (the bank can't see it) and a WhatsApp channel (email only for the MVP).
 **Nice to have, if time allows:** Greek / English / Russian translation for expats, a client reliability score, and a "what if" chat ("Can I afford to hire someone?").
@@ -197,7 +197,9 @@ Every integration has a mock behind the same interface. If an API blocks progres
 | Database schema, demo data, rules | Done; checked by `db/tests/demo_story.sql` |
 | Backend API (chat, invoices, reminders, forecast, financing, pay page, demo controls) | Prototype; checked by an end-to-end test through the API |
 | Next.js frontend (`web/`): overview, chat, invoices in both directions with CSV export, debtors, forecast and financing, reminders | Built on the backend API |
-| Google Sheets sync, XLSX export | Not built yet. The web app's Invoices page exports CSV |
+| Export to Google Sheets | Backend built (`POST /api/exports/sheets`, owner only; setup in [backend/README.md](backend/README.md#export-to-google-sheets)). Buttons on the Account page (owner only) |
+| Import from Google Sheets: clients and suppliers, payments, cash flows | Backend built (template, preview, apply; [backend/README.md](backend/README.md#import-from-google-sheets)). Buttons on the Account page (owner only) |
+| XLSX export | Not built yet. The web app's Invoices page exports CSV |
 | Accounts: email and password or Google sign-in, an owner and invited members, account and team pages | Built; on with `KERDOS_AUTH=accounts` (the default, `dev`, has no sign-in) |
 | Budgets, editing reminder rules and templates, Claude-drafted reminders | Not built yet |
 | The client's pay page, a bank connection page and a Retry button for failed emails in the web app | Not built yet; the backend endpoints are ready (see [`web/README.md`](web/README.md)) |
@@ -212,7 +214,7 @@ Invoice financing ("Get €800 now") is still in the code and the API from the f
 - **Reminders don't stop.** The sample policy leaves `max_reminders` empty, so after the third reminder Kerdos keeps sending the "final" tone. The plan is a maximum of 3.
 - **The whole demo hasn't been run end to end** on the laptop yet.
 - **Real services:** BoC consent (OTP step) and Jinius access, see [Integrations](#integrations).
-- **Google Sheets, not decided:** the proposal for the demo is a service account that writes to one shared spreadsheet. Giving each user their own sheet needs Google sign-in first.
+- **Google Sheets, decided 28 Nov:** each owner connects their own Google Drive (scope `drive.file`, asked the first time they export) and gets one spreadsheet for their accountant, rewritten on every export. Not a service account, and not in the live demo. To try it: enable the Sheets and Drive APIs, add the scope and set `KERDOS_TOKEN_KEY` ([backend/README.md](backend/README.md#export-to-google-sheets)).
 
 ### Sunday
 

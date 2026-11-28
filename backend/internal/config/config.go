@@ -43,6 +43,8 @@ type Config struct {
 	GoogleRedirectURI  string // GOOGLE_REDIRECT_URI, default http://localhost:8080/api/auth/google/callback
 	GoogleAuthURL      string // GOOGLE_AUTH_URL: only for tests against a fake Google
 	GoogleTokenURL     string // GOOGLE_TOKEN_URL: only for tests against a fake Google
+
+	TokenKey string // KERDOS_TOKEN_KEY: 32 random bytes in base64, encrypts stored Google tokens. Empty: no Sheets export
 }
 
 func Load() Config {
@@ -78,6 +80,8 @@ func Load() Config {
 		GoogleRedirectURI:  get("GOOGLE_REDIRECT_URI", "http://localhost:8080/api/auth/google/callback"),
 		GoogleAuthURL:      get("GOOGLE_AUTH_URL", ""),
 		GoogleTokenURL:     get("GOOGLE_TOKEN_URL", ""),
+
+		TokenKey: get("KERDOS_TOKEN_KEY", ""),
 	}
 }
 

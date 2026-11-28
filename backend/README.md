@@ -54,6 +54,7 @@ On Windows PowerShell, see [Windows (PowerShell)](../project-description.md#wind
 | `BOC_BASE_URL`, `BOC_CLIENT_ID`, `BOC_CLIENT_SECRET`, `BOC_REDIRECT_URI` | sandbox URL | `BOC_REDIRECT_URI` must be `http://localhost:8080/api/bank/callback`, registered exactly like that on the BoC portal |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | empty | "Continue with Google". Empty means email and password only |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8080/api/auth/google/callback` | Must be listed exactly like that under the Google client's authorized redirect URIs |
+| `KERDOS_TOKEN_KEY` | empty | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts the stored Google Drive access. Empty means no export to Google Sheets. Changing it means each owner connects Google Drive again |
 
 ## Endpoints
 
@@ -75,6 +76,15 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `POST /api/me/password {current_password, new_password}` | Changes the password (or sets a first one for a Google-only account) and signs out the other sessions |
 | `POST /api/me/google/link {return_to}` → `{url}` · `DELETE /api/me/google` | Links a Google account, or disconnects it (only with a password, so nobody locks themselves out) |
 | `GET /api/team` · `POST /api/team/invites {email, name}` · `DELETE /api/team/invites/{id}` · `DELETE /api/team/members/{id}` | **Owner only.** Members and open invitations; invite (emails the link and returns it as `link`), cancel an invitation, remove a member |
+| `GET /api/exports/sheets` | **Owner only.** Export status: `available` (the server is set up, else `problem` says what's missing), `connected`, `google_email`, `spreadsheet_url`, `last_exported_at` |
+| `POST /api/exports/sheets` | **Owner only.** Writes the books into the owner's spreadsheet (created on the first export) and returns `{url, spreadsheet_id, created, google_email, as_of, tabs}`. `409 google_drive_not_connected`: connect first |
+| `POST /api/exports/sheets/connect {return_to}` → `{url}` · `DELETE /api/exports/sheets/connect` | **Owner only.** Asks Google for Drive access (the browser comes back to `return_to?google=drive_connected`, or `?auth_error=…`), or forgets it |
+| `GET /api/imports/sheets` | **Owner only.** Import status: `available`, `connected` (Google Drive, the same connection as the export), `template_url`, `last_imported_at` |
+| `POST /api/imports/sheets/template` → `{url, created}` | **Owner only.** Creates the owner's import spreadsheet, or adds back any tab that was deleted. Data already typed in is never touched |
+| `POST /api/imports/sheets/preview` | **Owner only.** Checks every row, writes the outcome into the sheet's "Kerdos result" column and returns `{ready, preview_token, tabs, rows}`. Changes nothing in Kerdos |
+| `POST /api/imports/sheets/apply {preview_token}` | **Owner only.** Imports exactly what that preview showed, all or nothing. `409 import_changed` if the sheet or Kerdos changed since, `409 import_has_errors` while any row has an error |
+| `POST /api/imports/csv/preview {content}` · `POST /api/imports/csv/apply {content, preview_token}` | **Owner only.** The same import from a CSV file, without Google. The first row says what the file holds. Apply imports only if the content still gives the preview's plan |
+| `GET /api/imports/csv/template?kind=clients\|payments\|cashflows` | **Owner only.** An empty import file: just the column names |
 | `GET /api/dashboard` | Side panel: balance, forecast headline and points, who owes what, action plan |
 | `GET /api/chat` · `POST /api/chat {text}` | Chat history; send a message. Replies carry a `card` (`invoice`, `reminder`, `warning`, `offer`, `financed`, `paid`, `need_details`, `suggestions`) and the card's current `invoice` |
 | `GET /api/invoices?direction=receivable\|payable&status=overdue…` | Invoices with `display_status`, `outstanding_cents`, `is_financed` |
@@ -116,6 +126,49 @@ To turn on Google sign-in:
 3. Copy the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`. The secret is shown only once.
 4. While the app is in testing, add the team's Google accounts as test users (on the Audience page).
 
+## Export to Google Sheets
+
+`POST /api/exports/sheets` writes the books into a Google spreadsheet in the owner's own Drive, for their accountant. In the web app, the owner finds it on the Account page, in the Google Sheets card.
+
+- **One spreadsheet per owner, rewritten on every export.** The first export creates "Kerdos · <business> · accounts"; later ones rewrite its Kerdos tabs with the figures as they are now. Tabs someone else adds are never touched, and a Kerdos tab that was deleted comes back. Each Kerdos tab has a warning-only lock, so nobody types into it by accident. If the spreadsheet was deleted or put in the trash, the next export makes a new one.
+- **The tabs:** About (what the figures are and as of when), VAT by quarter, Sales, Purchases, Payments, Clients & suppliers, Bank accounts, Bank transactions, Forecast (30 days), Cash flows and Financing. Sales and Purchases have one row per invoice line with net, VAT and gross. Drafts and cancelled invoices are listed without amounts, so the numbering has no gaps. VAT by quarter counts sent and paid invoices by issue date.
+- **Numbers stay numbers.** Amounts and dates are written as typed values (euros with two decimals, `dd/mm/yyyy`), and text is always text: a client called `=HYPERLINK(…)` can't run as a formula. All tabs come from one database snapshot, so they agree with each other.
+- **Access.** Only the owner (role `admin`) can export. Google is asked for `drive.file` only, so Kerdos can open the files it created and nothing else in the Drive. The refresh token is stored AES-GCM encrypted with `KERDOS_TOKEN_KEY` and refreshed automatically; removing a member deletes their stored Google access.
+- **When Google says no,** the API says why: `google_drive_not_connected` (connect first, or again after the access was revoked or expired), `drive_not_granted` (the Drive box was unticked on Google's consent screen), `google_failed` with Google's own message (for example, which API to turn on), `google_unreachable`, `export_running` (a second click while one runs), `sheets_off` (the server isn't set up). Nothing falls back to a mock: the demo doesn't depend on it.
+
+To turn it on, on top of Google sign-in above:
+
+1. In the same Google Cloud project, open APIs & Services and enable the **Google Sheets API** and the **Google Drive API**.
+2. In Google Auth Platform, on the Data access page, add the scope `https://www.googleapis.com/auth/drive.file`.
+3. Set `KERDOS_TOKEN_KEY` in `.env` (`openssl rand -base64 32`, or in PowerShell 7: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`) and restart. The start-up log line shows `sheets=true`.
+
+While the Google app is in testing, only its test users can connect, and Google expires the access after 7 days: the next export then answers `google_drive_not_connected` and the owner connects again.
+
+Through the API (dev mode, so no session is needed):
+
+```sh
+curl -X POST localhost:8080/api/exports/sheets/connect -d '{"return_to":"http://localhost:8080/mockup/"}'   # open the url, allow Drive
+curl -X POST localhost:8080/api/exports/sheets                                                           # {"url":"https://docs.google.com/…", …}
+```
+
+## Import from Google Sheets
+
+Clients and suppliers, payments received and planned cash flows can be typed into a Google spreadsheet and imported. In the web app, it's in the Google Sheets card on the Account page.
+
+1. `POST /api/imports/sheets/template` creates "Kerdos · <business> · import" in the owner's Drive. It uses the export's Google Drive connection (`drive.file` is enough, because Kerdos created the file). Its tabs are How to import, Clients & suppliers, Payments and Cash flows. Row 1 has the column names (hover them for what to type), dropdowns for the fixed choices, and a "Kerdos result" column.
+2. `POST /api/imports/sheets/preview` reads every row and writes the outcome into its Kerdos result cell: Will add, Will update (and what), No change, Skipped (already in Kerdos) or Error (and why). Nothing changes in Kerdos.
+3. `POST /api/imports/sheets/apply {preview_token}` reads and checks the sheet again in one transaction. It imports only if the result is the same plan the preview showed and no row has an error, so a sheet edited after the preview, a double click or a second apply does nothing. The result cells then say Added or Updated, with the time.
+
+The rules:
+
+- **Clients and suppliers** are matched by name (case doesn't matter). Filled-in cells update an existing one; empty cells leave it as it is. Other names are added to the names the chat recognises.
+- **Payments** must belong to an invoice already in Kerdos that was sent, found by number (with the client or supplier's name when two invoices share a number). A payment can't be more than is still owed (rows for the same invoice count together), dated after today, or dated before the invoice. A payment that's already recorded (same invoice, date, amount and reference) is skipped. **Nothing is emailed:** the database marks a fully paid invoice paid and cancels its queued reminders, as for any payment.
+- **Cash flows** need a label, in or out, an amount and a next date that isn't in the past. They're stored with `source = 'import'` and count in the forecast at once. The same cash flow twice is skipped.
+
+### From a CSV file
+
+The same import works from a CSV file, with no Google connection: the web app has a drop zone on the Invoices page and in the Google Sheets card. One file holds one kind of data, recognised by its first row: the column names of one import tab (the templates from `GET /api/imports/csv/template` have them). Commas or semicolons both work (Excel saves with semicolons in many European locales), and so do a UTF-8 byte order mark and the "Kerdos result" column from the sheet. The checks, the preview and the all-or-nothing apply are the same as for the sheet. At most 700 KB per file.
+
 ## Connecting the BoC sandbox
 
 With `KERDOS_BANK=boc` and the `BOC_*` settings in `.env` (see `.env.example`), Kerdos reads a BoC sandbox account through the Accounts API:
@@ -138,7 +191,9 @@ internal/parse/      rule-based chat parser (the mockup's rules, plus intents)
 internal/ai/         Claude parser (tool use) with automatic fallback to the rules
 internal/boc/        BoC PSD2 client: token, subscription consent, accounts, balance, statement
 internal/auth/       password hashing (PBKDF2) and random tokens
-internal/google/     Sign in with Google (OpenID Connect, PKCE)
+internal/google/     Sign in with Google (OpenID Connect, PKCE), and Google Drive access for the Sheets export
+internal/sheets/     Google Sheets client for the export; sheetstest/ is an in-memory fake Google Sheets and Drive
+internal/sealed/     AES-GCM encryption of stored Google tokens (KERDOS_TOKEN_KEY)
 internal/jinius/     invoice delivery interface; mock only (no public Jinius e-invoicing docs)
 internal/mail/       log-only mailer and SMTP mailer
 internal/money/      euro formatting and parsing, in cents
@@ -149,7 +204,7 @@ The rules live in the database (`invoice_overview`, `reminders_due`, `forecast_*
 ## Tests
 
 ```sh
-go test ./...                                  # unit tests: parser, money, Claude fallback, BoC client, SMTP against a fake mail server, passwords, Google sign-in
+go test ./...                                  # unit tests: parser, money, Claude fallback, BoC client, SMTP against a fake mail server, passwords, Google sign-in, token encryption, Sheets cells
 ```
 
 The end-to-end test resets the database it is given, so point it at a separate one:
@@ -158,20 +213,22 @@ The end-to-end test resets the database it is given, so point it at a separate o
 docker compose -f db/compose.yaml --env-file db/.env exec -T db createdb -U kerdos kerdos_test
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000001_init.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000002_accounts.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000003_sheets_export.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000004_sheets_import.up.sql
 KERDOS_TEST_DATABASE_URL="postgres://kerdos:<password>@127.0.0.1:5432/kerdos_test?sslmode=disable" go test ./internal/httpapi/
 ```
 
-The end-to-end tests are `demo_test.go` (the whole demo), `email_test.go` (failed and retried emails, cancelled invoices, reminders that fail) and `accounts_test.go` (sign-up, sign-in, invitations, the account page, the team, and Google sign-in against a fake Google).
+The end-to-end tests are `demo_test.go` (the whole demo), `email_test.go` (failed and retried emails, cancelled invoices, reminders that fail) `accounts_test.go` (sign-up, sign-in, invitations, the account page, the team, and Google sign-in against a fake Google) and `sheets_test.go` (connecting Google Drive and exporting to a fake Google Sheets: the tabs and their numbers, rewriting without touching the accountant's own tabs, token refresh, a trashed spreadsheet, revoked access) and `sheets_import_test.go` (the import template, previews with every kind of error, apply, and the guards against a changed sheet or a second apply), with the CSV import in the same file.
 
 The BoC client is tested against a fake server that replays the sample responses from the BoC documentation, including transactions with no `dcInd`. It has not been run against the live sandbox yet.
 
 ## Real, simulated, not built yet
 
-- **Real:** the database rules; accounts with email and password or Google sign-in; chat parsing (rules, or Claude with a key); email over SMTP, with each email's real outcome reported; BoC consent, balance and statement sync, with incoming payments matched by invoice number (not yet run against the live sandbox).
+- **Real:** the database rules; accounts with email and password or Google sign-in; chat parsing (rules, or Claude with a key); email over SMTP, with each email's real outcome reported; BoC consent, balance and statement sync, with incoming payments matched by invoice number (not yet run against the live sandbox); the export to and import from Google Sheets (tested against a fake Google, not yet against the real one).
 - **Simulated:** Jinius delivery (the payment link is Kerdos's own pay page); "Pay now" (no signed BoC payment initiation yet); financing offers and payout; the bank movements during "Skip time" in mock mode.
 - **Not built yet:**
   - The Gmail API (SMTP works with Gmail meanwhile), and roles beyond owner and member
-  - Google Sheets sync and XLSX export (the web app builds its CSV export from `GET /api/invoices`)
+  - XLSX export (the web app builds its CSV export from `GET /api/invoices`), and a Sheets export button in the web app (the API is ready)
   - Budget and category endpoints
   - BoC payment initiation
   - `api/openapi.yaml`, which the frontend spec expects: this README's endpoint table is the contract until then

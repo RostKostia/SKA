@@ -67,7 +67,7 @@ npm install
 npm run dev
 ```
 
-**Database created on 27 or 28 Nov?** Run the `migrate up` command from step 1 again: it adds sign-in (`000002_accounts`) and keeps your data.
+**Database created on 27 or 28 Nov?** Run the `migrate up` command from step 1 again: it adds sign-in (`000002_accounts`) the Google Sheets export (`000003_sheets_export`) and import (`000004_sheets_import`), and keeps your data.
 
 **Database created before 27 Nov?** The schema was rewritten in place (still migration 1), so an older local database must be emptied first: `docker compose -f db/compose.yaml --env-file db/.env down -v` deletes it; then run step 1 again.
 
@@ -131,6 +131,8 @@ go test ./...
 docker compose -f ../db/compose.yaml --env-file ../db/.env exec -T db createdb -U kerdos kerdos_test
 cmd /c "docker compose -f ../db/compose.yaml --env-file ../db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < ..\db\migrations\000001_init.up.sql"
 cmd /c "docker compose -f ../db/compose.yaml --env-file ../db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < ..\db\migrations\000002_accounts.up.sql"
+cmd /c "docker compose -f ../db/compose.yaml --env-file ../db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < ..\db\migrations\000003_sheets_export.up.sql"
+cmd /c "docker compose -f ../db/compose.yaml --env-file ../db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < ..\db\migrations\000004_sheets_import.up.sql"
 $env:KERDOS_TEST_DATABASE_URL = "postgres://kerdos:<password from db/.env>@127.0.0.1:5432/kerdos_test?sslmode=disable"
 go test ./internal/httpapi/
 ```
@@ -155,7 +157,9 @@ go test ./internal/httpapi/
 | Jinius e-invoicing | Mock: no public API docs yet, access to be confirmed with the organisers |
 | "Pay now" through BoC, financing offers | Simulated |
 | Next.js frontend (`web/`): overview, chat, invoices, debtors, forecast and financing, reminders | Built on the backend API; see `web/README.md` |
-| Google Sheets sync, XLSX export | Not built yet. The web app's Invoices page exports CSV |
+| Export to Google Sheets | Backend built (`POST /api/exports/sheets`, owner only; setup in [backend/README.md](backend/README.md#export-to-google-sheets)). Buttons on the Account page (owner only) |
+| Import from Google Sheets: clients and suppliers, payments, cash flows | Backend built (template, preview, apply; [backend/README.md](backend/README.md#import-from-google-sheets)), tested against a fake Google. Buttons on the Account page (owner only) |
+| XLSX export | Not built yet. The web app's Invoices page exports CSV |
 | Accounts: email and password or Google sign-in, owner and invited members, account and team pages | Built (`KERDOS_AUTH=accounts`), in the web app; Google sign-in needs a Google client ID (see [backend/README.md](backend/README.md#accounts-and-sign-in)) |
 | Budgets, and the client's pay page and a bank connection page in the frontend | Not built yet |
 

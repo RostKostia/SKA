@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { cancelInvoice, remindInvoice } from "@/app/(app)/actions";
+import { CsvImportDrop } from "@/components/CsvImportDrop";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
@@ -56,8 +57,12 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   const needle = fold(one(params.q).trim());
 
   let invoices;
+  let owner = false;
   try {
-    invoices = await getApi().listInvoices({ direction, status });
+    const api = getApi();
+    const [list, me] = await Promise.all([api.listInvoices({ direction, status }), api.getMe().catch(() => null)]);
+    invoices = list;
+    owner = me?.role === "admin"; // Google Sheets import is for the owner only
   } catch (error) {
     return apiErrorView(error);
   }
@@ -79,11 +84,20 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
       <PageHeader
         title="Invoices"
         actions={
-          <Button asChild>
-            <a href={`/export/invoices?format=csv&direction=${direction}`}>Export CSV</a>
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            {owner ? (
+              <Button asChild>
+                <Link href="/account#google-sheets">Import from Google Sheets</Link>
+              </Button>
+            ) : null}
+            <Button asChild>
+              <a href={`/export/invoices?format=csv&direction=${direction}`}>Export CSV</a>
+            </Button>
+          </div>
         }
       />
+
+      {owner ? <CsvImportDrop className="reveal" /> : null}
 
       <nav aria-label="Direction" className="reveal inline-flex w-fit gap-1 rounded-lg border border-border bg-surface p-1" style={{ "--i": 1 } as React.CSSProperties}>
         {TABS.map((tab) => {

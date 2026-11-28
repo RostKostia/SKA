@@ -5,7 +5,8 @@ import { flash, safePath } from "@/lib/flash";
 import { sessionCookie, webOrigin } from "@/lib/session";
 
 // Where Google sign-in comes back to (by way of the backend). Three outcomes:
-// ?login_code=… swap it for a session and go on; ?google=linked (from the account page);
+// ?login_code=… swap it for a session and go on; ?google=linked or ?google=drive_connected (from the
+// account page);
 // ?auth_error=…&auth_message=… show the message.
 export async function GET(request: NextRequest) {
   const q = request.nextUrl.searchParams;
@@ -17,6 +18,9 @@ export async function GET(request: NextRequest) {
   if (q.get("auth_error")) {
     const message = q.get("auth_message") || "Google sign-in didn't work. Try again.";
     return go(flash(linking ? next : "/login", { error: message }));
+  }
+  if (q.get("google") === "drive_connected") {
+    return go(flash(next, { notice: "Google Drive is connected. You can export to and import from Google Sheets now." }));
   }
   if (q.get("google") === "linked") {
     return go(flash(next, { notice: "Your Google account is linked. You can now sign in with it." }));

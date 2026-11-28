@@ -6,12 +6,16 @@ import type {
   Debtor,
   Direction,
   Forecast,
+  ImportResult,
+  ImportStatus,
   Invoice,
   Message,
   Offer,
   Invite,
   InviteInfo,
   ReminderPolicy,
+  SheetsExport,
+  SheetsStatus,
   SignedIn,
   Team,
 } from "./types";
@@ -58,6 +62,21 @@ export interface ApiClient {
 
   listMessages(filter?: { invoice_id?: string; kind?: string }): Promise<Message[]>;
   getReminderSettings(): Promise<ReminderPolicy>;
+
+  // Google Sheets (owner only): one Google Drive connection for export and import.
+  getSheetsStatus(): Promise<SheetsStatus>;
+  connectDrive(returnTo: string): Promise<string>;
+  disconnectDrive(): Promise<void>;
+  exportSheets(): Promise<SheetsExport>;
+  getImportStatus(): Promise<ImportStatus>;
+  createImportSheet(): Promise<{ url: string; created: boolean }>;
+  previewImport(): Promise<ImportResult>;
+  applyImport(previewToken: string): Promise<ImportResult>;
+
+  // Import from a CSV file (no Google needed). kind: clients, payments or cashflows.
+  previewCsv(content: string): Promise<ImportResult>;
+  applyCsv(content: string, previewToken: string): Promise<ImportResult>;
+  getCsvTemplate(kind: string): Promise<string>;
 }
 
 export class ApiError extends Error {

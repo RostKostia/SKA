@@ -24,6 +24,8 @@ import (
 	"github.com/RostKostia/SKA/backend/internal/httpapi"
 	"github.com/RostKostia/SKA/backend/internal/jinius"
 	"github.com/RostKostia/SKA/backend/internal/mail"
+	"github.com/RostKostia/SKA/backend/internal/sealed"
+	"github.com/RostKostia/SKA/backend/internal/sheets"
 )
 
 func main() {
@@ -83,6 +85,13 @@ func run(log *slog.Logger) error {
 		a.Google = &google.Client{ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret, RedirectURI: cfg.GoogleRedirectURI,
 			AuthURL: cfg.GoogleAuthURL, TokenURL: cfg.GoogleTokenURL, HTTP: httpClient}
 	}
+	// Export to Google Sheets: needs Google (above) and a key to encrypt the stored Drive access.
+	a.Sheets = &sheets.Client{HTTP: httpClient}
+	if cfg.TokenKey != "" {
+		if a.TokenBox, err = sealed.New(cfg.TokenKey); err != nil {
+			return err
+		}
+	}
 	// A Google sign-in may return to the frontend or to this server (the mockup).
 	port := portOf(cfg.HTTPAddr)
 	a.ReturnOrigins = []string{originOf(cfg.PublicURL), originOf(cfg.GoogleRedirectURI), "http://localhost" + port, "http://127.0.0.1" + port}
@@ -90,7 +99,8 @@ func run(log *slog.Logger) error {
 	if cfg.AnthropicAPIKey != "" {
 		parser = "claude (" + cfg.AnthropicModel + ")"
 	}
-	log.Info("kerdos-api starting", "addr", cfg.HTTPAddr, "bank", cfg.BankMode, "mailer", a.Mailer.Provider(), "parser", parser, "demo", cfg.Demo, "auth", cfg.AuthMode, "google", a.Google != nil)
+	log.Info("kerdos-api starting", "addr", cfg.HTTPAddr, "bank", cfg.BankMode, "mailer", a.Mailer.Provider(), "parser", parser, "demo", cfg.Demo, "auth", cfg.AuthMode, "google", a.Google != nil,
+		"sheets", a.Google != nil && a.TokenBox != nil)
 
 	mockupDir := ""
 	if cfg.MockupDir != "off" {

@@ -7,12 +7,16 @@ import type {
   Dashboard,
   Debtor,
   Forecast,
+  ImportResult,
+  ImportStatus,
   Invoice,
   Message,
   Offer,
   Invite,
   InviteInfo,
   ReminderPolicy,
+  SheetsExport,
+  SheetsStatus,
   SignedIn,
   Team,
 } from "./types";
@@ -33,7 +37,7 @@ export function createHttpApi(opts: Options): ApiClient {
   async function call<T>(
     method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
-    init: { query?: Query; body?: unknown } = {},
+    init: { query?: Query; body?: unknown; text?: boolean } = {},
   ): Promise<T> {
     const url = new URL(`${opts.baseUrl.replace(/\/+$/, "")}/api${path}`);
     for (const [key, value] of Object.entries(init.query ?? {})) {
@@ -59,6 +63,7 @@ export function createHttpApi(opts: Options): ApiClient {
     }
     if (!res.ok) throw await toApiError(res);
     if (res.status === 204) return undefined as T;
+    if (init.text) return (await res.text()) as T;
     return (await res.json()) as T;
   }
 
@@ -104,6 +109,21 @@ export function createHttpApi(opts: Options): ApiClient {
     listMessages: async (filter = {}) =>
       (await call<{ messages: Message[] }>("GET", "/messages", { query: filter })).messages,
     getReminderSettings: () => call<ReminderPolicy>("GET", "/reminders/settings"),
+
+    getSheetsStatus: () => call<SheetsStatus>("GET", "/exports/sheets"),
+    connectDrive: async (returnTo) =>
+      (await call<{ url: string }>("POST", "/exports/sheets/connect", { body: { return_to: returnTo } })).url,
+    disconnectDrive: () => call<void>("DELETE", "/exports/sheets/connect"),
+    exportSheets: () => call<SheetsExport>("POST", "/exports/sheets"),
+    getImportStatus: () => call<ImportStatus>("GET", "/imports/sheets"),
+    createImportSheet: () => call<{ url: string; created: boolean }>("POST", "/imports/sheets/template"),
+    previewImport: () => call<ImportResult>("POST", "/imports/sheets/preview"),
+    applyImport: (previewToken) => call<ImportResult>("POST", "/imports/sheets/apply", { body: { preview_token: previewToken } }),
+
+    previewCsv: (content) => call<ImportResult>("POST", "/imports/csv/preview", { body: { content } }),
+    applyCsv: (content, previewToken) =>
+      call<ImportResult>("POST", "/imports/csv/apply", { body: { content, preview_token: previewToken } }),
+    getCsvTemplate: (kind) => call<string>("GET", "/imports/csv/template", { query: { kind }, text: true }),
   };
 }
 
