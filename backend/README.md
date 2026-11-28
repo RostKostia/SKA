@@ -244,6 +244,8 @@ The rules live in the database (`invoice_overview`, `reminders_due`, `forecast_*
 
 ## Tests
 
+Everything, offline, in about 45 seconds: `bash scripts/test.sh` (see [docs/testing.md](../docs/testing.md)). The commands below run the Go part by hand.
+
 ```sh
 go test ./...                                  # unit tests: parser, money, Claude fallback, BoC client, SMTP against a fake mail server, passwords, Google sign-in, token encryption, Sheets cells
 ```
