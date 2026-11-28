@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { acceptPayment, applyReminders, cancelInvoice, declinePayment, remindInvoice } from "@/app/(app)/actions";
+import { acceptPayment, applyReminders, cancelInvoice, declinePayment, openCampaign } from "@/app/(app)/actions";
+import { CampaignChat } from "@/components/chat/CampaignChat";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
@@ -90,6 +91,8 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   for (const name of ["q", "status", "sort", "order"]) if (one(params[name])) keep.set(name, one(params[name]));
   const here = (dir: Direction) => `/invoices?${new URLSearchParams({ direction: dir, ...Object.fromEntries(keep) })}`;
   const returnTo = here(direction);
+  // The side panel shows one campaign's chat while ?chat= names it.
+  const chatId = /^[0-9a-f-]{36}$/i.test(one(params.chat)) ? one(params.chat) : "";
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -249,10 +252,10 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                         </>
                       ) : null}
                       {i.direction === "receivable" && OPEN.includes(i.display_status) ? (
-                        <form action={remindInvoice}>
+                        <form action={openCampaign}>
                           <input type="hidden" name="id" value={i.id} />
                           <input type="hidden" name="returnTo" value={returnTo} />
-                          <Button type="submit" size="sm">Remind now</Button>
+                          <Button type="submit" size="sm">Remind</Button>
                         </form>
                       ) : null}
                       {i.status === "sent" && !i.is_financed && i.outstanding_cents > 0 ? (
@@ -283,6 +286,25 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
             <Button type="submit">Apply to selected rows</Button>
           </div>
         </form>
+      ) : null}
+
+      {chatId ? (
+        <>
+          <Link href={returnTo} aria-label="Close the chat" className="fixed inset-0 z-40 bg-black/50" />
+          <aside aria-label="Reminder chat" className="fixed inset-y-0 right-0 z-50 flex w-[min(34rem,100vw)] flex-col border-l border-border bg-surface shadow-xl">
+            <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <h2 className="text-base font-semibold">Reminder chat</h2>
+              <Button asChild size="sm">
+                <Link href={returnTo}>Close</Link>
+              </Button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <Suspense fallback={<PageFallback />}>
+                <CampaignChat campaignId={chatId} returnTo={`${returnTo}&chat=${encodeURIComponent(chatId)}`} />
+              </Suspense>
+            </div>
+          </aside>
+        </>
       ) : null}
     </div>
   );

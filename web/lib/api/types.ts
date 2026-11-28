@@ -232,6 +232,9 @@ export type ChatCard = {
   chips?: string[];
 };
 
+// One invoice's reminder campaign. It has exactly one chat of its own.
+export type Campaign = { id: string; invoice_id: string; created_at: string };
+
 export type ChatMessage = {
   id: string;
   role: "owner" | "assistant" | "system";

@@ -237,14 +237,15 @@ func TestAccounts(t *testing.T) {
 	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
 		t.Fatalf("cookie session: %v %v", res, err)
 	}
+	chatPath := campaignChatPath(t, owner.call, db)
 	evil := *owner
 	evil.origin = "http://evil.example"
-	if code := errCode(t, &evil, "POST", "/api/chat", map[string]string{"text": "hi"}, 403); code != "bad_origin" {
+	if code := errCode(t, &evil, "POST", chatPath, map[string]string{"text": "hi"}, 403); code != "bad_origin" {
 		t.Errorf("cross-site POST: %s", code)
 	}
 	same := *owner
 	same.origin = srv.URL
-	same.call("POST", "/api/chat", map[string]string{"text": "Who owes me?"}, 200, nil)
+	same.call("POST", chatPath, map[string]string{"text": "Who owes me?"}, 200, nil)
 	for i := 0; i < 8; i++ {
 		errCode(t, newBrowser(), "POST", "/api/auth/login", map[string]string{"email": "target@example.com", "password": "guess-" + string(rune('a'+i))}, 401)
 	}

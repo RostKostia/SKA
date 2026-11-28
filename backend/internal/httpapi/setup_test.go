@@ -39,3 +39,20 @@ func newDevServer(t *testing.T) (*browser, *app.App, *sql.DB) {
 	}
 	return &browser{t: t, base: srv.URL, http: &http.Client{}}, a, db
 }
+
+// campaignChatPath opens the campaign of an open receivable and returns the path of its chat: chats
+// belong to campaigns, so every conversation in these tests happens in one.
+func campaignChatPath(t *testing.T, call func(method, path string, body any, want int, out any), db *sql.DB) string {
+	t.Helper()
+	var invoiceID string
+	if err := db.QueryRow(`SELECT id::text FROM invoices WHERE direction = 'receivable' AND status = 'sent' ORDER BY due_date DESC LIMIT 1`).Scan(&invoiceID); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Campaign struct {
+			ID string `json:"id"`
+		} `json:"campaign"`
+	}
+	call("POST", "/api/invoices/"+invoiceID+"/campaign", nil, 200, &out)
+	return "/api/campaigns/" + out.Campaign.ID + "/chat"
+}

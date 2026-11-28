@@ -66,8 +66,9 @@ func (s *Server) Handler() http.Handler {
 	route("DELETE /api/team/members/{id}", ownerOnly(s.removeMember))
 
 	route("GET /api/dashboard", s.dashboard)
-	route("GET /api/chat", s.listChat)
-	route("POST /api/chat", s.postChat)
+	route("POST /api/invoices/{id}/campaign", s.openCampaign)
+	route("GET /api/campaigns/{id}/chat", s.listCampaignChat)
+	route("POST /api/campaigns/{id}/chat", s.postCampaignChat)
 	route("GET /api/invoices", s.listInvoices)
 	route("POST /api/invoices", s.createInvoice)
 	route("GET /api/invoices/{id}", s.getInvoice)
@@ -237,8 +238,17 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ app.User) e
 	return nil
 }
 
-func (s *Server) listChat(w http.ResponseWriter, r *http.Request, _ app.User) error {
-	msgs, err := s.App.ListChat(r.Context(), intQuery(r, "limit", 100))
+func (s *Server) openCampaign(w http.ResponseWriter, r *http.Request, u app.User) error {
+	c, created, err := s.App.OpenCampaign(r.Context(), u, r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"campaign": c, "created": created})
+	return nil
+}
+
+func (s *Server) listCampaignChat(w http.ResponseWriter, r *http.Request, _ app.User) error {
+	msgs, err := s.App.ListCampaignChat(r.Context(), r.PathValue("id"), intQuery(r, "limit", 100))
 	if err != nil {
 		return err
 	}
@@ -246,14 +256,14 @@ func (s *Server) listChat(w http.ResponseWriter, r *http.Request, _ app.User) er
 	return nil
 }
 
-func (s *Server) postChat(w http.ResponseWriter, r *http.Request, u app.User) error {
+func (s *Server) postCampaignChat(w http.ResponseWriter, r *http.Request, u app.User) error {
 	var in struct {
 		Text string `json:"text"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	msgs, err := s.App.Chat(r.Context(), u, in.Text)
+	msgs, err := s.App.CampaignChat(r.Context(), u, r.PathValue("id"), in.Text)
 	if err != nil {
 		return err
 	}

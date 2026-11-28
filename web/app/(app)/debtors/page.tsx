@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { remindInvoice } from "@/app/(app)/actions";
+import { openCampaign } from "@/app/(app)/actions";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
@@ -70,10 +70,10 @@ async function DebtorsPageContent() {
                   </Td>
                   <Td>
                     <div className="flex items-center justify-end gap-3 whitespace-nowrap">
-                      <form action={remindInvoice}>
+                      <form action={openCampaign}>
                         <input type="hidden" name="id" value={d.oldest_invoice_id} />
                         <input type="hidden" name="returnTo" value="/debtors" />
-                        <Button type="submit" size="sm">Remind now</Button>
+                        <Button type="submit" size="sm">Remind</Button>
                       </form>
                       <Link href={`/invoices?q=${encodeURIComponent(d.name)}`} className="text-sm text-accent underline-offset-4 hover:underline">
                         Invoices

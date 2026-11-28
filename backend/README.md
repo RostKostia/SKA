@@ -24,7 +24,8 @@ The API reads `.env` from `backend/` or the repo root. Real environment variable
 ```sh
 curl -X POST localhost:8080/api/demo/reset                         # same story every rehearsal
 curl localhost:8080/api/forecast                                    # "In 12 days you'll be €800 negative."
-curl -X POST localhost:8080/api/chat -d '{"text":"Invoice Kostas €120"}'
+# first open an invoice's campaign (its chat): curl -X POST localhost:8080/api/invoices/<id>/campaign   (then post to /api/campaigns/<campaign id>/chat)
+curl -X POST localhost:8080/api/campaigns/<campaign id>/chat -d '{"text":"Remind now"}'
 curl -X POST localhost:8080/api/demo/skip -d '{"days":3}'           # deposit arrives, Andreas gets a firm reminder
 curl -X POST localhost:8080/api/financing/offers                    # €800 against Kostas, Elena and Andreas
 curl -X POST localhost:8080/api/financing/offers/<offer id>/accept  # the warning clears
@@ -76,7 +77,8 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `POST /api/me/google/link {return_to}` → `{url}` · `DELETE /api/me/google` | Links a Google account, or disconnects it (only with a password, so nobody locks themselves out) |
 | `GET /api/team` · `POST /api/team/invites {email, name}` · `DELETE /api/team/invites/{id}` · `DELETE /api/team/members/{id}` | **Owner only.** Members and open invitations; invite (emails the link and returns it as `link`), cancel an invitation, remove a member |
 | `GET /api/dashboard` | Side panel: balance, forecast headline and points, who owes what, action plan |
-| `GET /api/chat` · `POST /api/chat {text}` | Chat history; send a message. Replies carry a `card` (`invoice`, `reminder`, `warning`, `offer`, `financed`, `paid`, `need_details`, `suggestions`) and the card's current `invoice` |
+| `POST /api/invoices/{id}/campaign` | Open the invoice's reminder campaign, making it if there is none: `{campaign, created}`. One campaign per invoice, and each campaign has exactly one chat |
+| `GET /api/campaigns/{id}/chat` · `POST /api/campaigns/{id}/chat {text}` | That campaign's chat history; send a message. Chat history; send a message. Replies carry a `card` (`invoice`, `reminder`, `warning`, `offer`, `financed`, `paid`, `need_details`, `suggestions`) and the card's current `invoice` "Remind now" with no name reminds the campaign's own invoice. There is no route that lists every chat |
 | `GET /api/invoices?direction=receivable\|payable&status=overdue…` | Invoices with `display_status`, `outstanding_cents`, `is_financed` |
 | `POST /api/invoices {counterparty_id, lines[]}` | Manual invoice. It is sent at once, like chat invoices. The reply's `email` is the copy's real outcome (`sent`, or `failed` with an `error`) |
 | `GET /api/invoices/{id}` | One invoice with its lines, payments and emails |
@@ -192,6 +194,7 @@ docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000003_theme.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000004_confirmed_payments.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000005_user_reminders.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000006_campaign_chats.up.sql
 KERDOS_TEST_DATABASE_URL="postgres://kerdos:<password>@127.0.0.1:5432/kerdos_test?sslmode=disable" go test ./internal/httpapi/
 ```
 

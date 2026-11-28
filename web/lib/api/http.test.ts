@@ -50,12 +50,24 @@ describe("createHttpApi (Go backend routes)", () => {
     expect(calls[0].url).toBe("http://go:8080/api/invoices");
   });
 
-  it("posts a chat message as JSON and unwraps the messages", async () => {
+  it("opens an invoice's reminder campaign", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ campaign: { id: "c1", invoice_id: "i 1" }, created: true }));
+    expect(await api(fetchImpl).openCampaign("i 1")).toMatchObject({ campaign: { id: "c1" }, created: true });
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/invoices/i%201/campaign", method: "POST" });
+  });
+
+  it("reads a campaign's own chat", async () => {
     const { calls, fetchImpl } = fakeFetch(() => json({ messages: [{ id: "m1" }] }));
-    expect(await api(fetchImpl).sendChat("Invoice Kostas €120")).toEqual([{ id: "m1" }]);
-    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/chat", method: "POST" });
+    expect(await api(fetchImpl).listCampaignChat("c1")).toEqual([{ id: "m1" }]);
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/campaigns/c1/chat", method: "GET" });
+  });
+
+  it("posts a chat message to one campaign as JSON and unwraps the messages", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ messages: [{ id: "m1" }] }));
+    expect(await api(fetchImpl).sendCampaignChat("c1", "Remind now")).toEqual([{ id: "m1" }]);
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/campaigns/c1/chat", method: "POST" });
     expect(calls[0].headers.get("content-type")).toBe("application/json");
-    expect(JSON.parse(calls[0].body!)).toEqual({ text: "Invoice Kostas €120" });
+    expect(JSON.parse(calls[0].body!)).toEqual({ text: "Remind now" });
   });
 
   it("encodes ids in paths", async () => {

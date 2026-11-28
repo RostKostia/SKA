@@ -3,6 +3,7 @@ import type {
   Account,
   ApiErrorBody,
   AuthStatus,
+  Campaign,
   ChatMessage,
   Dashboard,
   Debtor,
@@ -95,8 +96,11 @@ export function createHttpApi(opts: Options): ApiClient {
 
     getDashboard: () => call<Dashboard>("GET", "/dashboard"),
 
-    listChat: async () => (await call<{ messages: ChatMessage[] }>("GET", "/chat")).messages,
-    sendChat: async (text) => (await call<{ messages: ChatMessage[] }>("POST", "/chat", { body: { text } })).messages,
+    openCampaign: (invoiceId) => call<{ campaign: Campaign; created: boolean }>("POST", `/invoices/${enc(invoiceId)}/campaign`),
+    listCampaignChat: async (campaignId) =>
+      (await call<{ messages: ChatMessage[] }>("GET", `/campaigns/${enc(campaignId)}/chat`)).messages,
+    sendCampaignChat: async (campaignId, text) =>
+      (await call<{ messages: ChatMessage[] }>("POST", `/campaigns/${enc(campaignId)}/chat`, { body: { text } })).messages,
 
     listInvoices: async (filter = {}) =>
       (await call<{ invoices: Invoice[] }>("GET", "/invoices", { query: filter })).invoices,

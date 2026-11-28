@@ -36,17 +36,31 @@ async function run(data: FormData, work: () => Promise<Outcome>): Promise<never>
   redirect(url.pathname + url.search);
 }
 
-export async function sendChat(data: FormData) {
+// A message in one campaign's chat.
+export async function sendCampaignChat(data: FormData) {
   await run(data, async () => {
-    await getApi().sendChat(text(data, "text"));
+    await getApi().sendCampaignChat(text(data, "campaignId"), text(data, "text"));
   });
 }
 
-export async function remindInvoice(data: FormData) {
-  await run(data, async () => {
-    const message = await getApi().remindInvoice(text(data, "id"));
-    return `Reminder sent to ${message.recipient}${message.invoice_number ? ` for ${message.invoice_number}` : ""}.`;
-  });
+// The Remind button: open the invoice's campaign (making it if there is none) and show its chat, in the
+// side panel on the invoices page or on the campaign's own page anywhere else.
+export async function openCampaign(data: FormData) {
+  const returnTo = safePath(data.get("returnTo"));
+  let id: string;
+  try {
+    id = (await getApi().openCampaign(text(data, "id"))).campaign.id;
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    redirect(flash(returnTo, { error: error.message }));
+  }
+  const back = new URL(returnTo, "http://local");
+  if (back.pathname === "/invoices") {
+    back.searchParams.set("chat", id);
+    redirect(back.pathname + back.search);
+  }
+  redirect(`/campaigns/${encodeURIComponent(id)}/chat`);
 }
 
 export async function cancelInvoice(data: FormData) {

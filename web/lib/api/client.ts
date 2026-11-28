@@ -1,6 +1,7 @@
 import type {
   Account,
   AuthStatus,
+  Campaign,
   ChatMessage,
   Dashboard,
   Debtor,
@@ -52,8 +53,9 @@ export interface ApiClient {
 
   getDashboard(): Promise<Dashboard>;
 
-  listChat(): Promise<ChatMessage[]>;
-  sendChat(text: string): Promise<ChatMessage[]>;
+  openCampaign(invoiceId: string): Promise<{ campaign: Campaign; created: boolean }>;
+  listCampaignChat(campaignId: string): Promise<ChatMessage[]>;
+  sendCampaignChat(campaignId: string, text: string): Promise<ChatMessage[]>;
 
   listInvoices(filter?: { direction?: Direction; status?: string }): Promise<Invoice[]>;
   remindInvoice(id: string): Promise<Message>;
