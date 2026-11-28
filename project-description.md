@@ -41,20 +41,22 @@ Planned after the first brief, not built yet: Google Sheets sync and export (onl
 
 ## The 2-minute demo
 
-1. The owner types **"Invoice Kostas €120"**. The invoice email with its payment link arrives on a second phone in the room.
+There is no live demo on stage: the pitch plays a screen recording of the app (about 1:10), with three screenshots as a backup. The recording shows:
+
+1. The owner types **"Invoice Kostas €120"** in Chat. The invoice email goes out at once with its payment link.
 2. On the Debtors or Invoices page, **Remind now** on Andreas's overdue invoice sends a polite reminder at once. Automatic reminders follow the rules shown on the Reminders page.
 3. The **Reminders** page shows every email Kerdos sent, and **Debtors** shows who owes what.
 
 The commands for each step are under [Run the demo](#run-the-demo).
 
-**Before going on stage:**
+**Before recording the video:**
 
 - Set `KERDOS_BANK=mock`, so the demo never waits on the bank sandbox.
 - Email is real when the `SMTP_*` settings are filled in (Gmail). Check every sample client's address first, or leave `SMTP_*` empty so emails are only logged.
-- Point Kostas at the second phone: `UPDATE counterparties SET email = '<demo phone email>' WHERE name LIKE 'Kostas%';`
+- To show the email arriving, point Kostas at an inbox you can film: `UPDATE counterparties SET email = '<your test inbox>' WHERE name LIKE 'Kostas%';`
 - Reset the story before each rehearsal: `curl -X POST localhost:8080/api/demo/reset` (there is no button for it in the app).
-- Don't open the Forecast page on stage: it still has the old "Get €800 now" financing button.
-- Rehearse twice and record a backup video of the demo.
+- Don't show the Forecast page in the video: it still has the old "Get €800 now" financing button.
+- Keep the video file on the laptop as well as in the deck, and take three screenshots (Chat, Remind now on Debtors, Reminders) for the backup slide.
 
 ## How it fits together
 
@@ -213,15 +215,15 @@ Invoice financing ("Get €800 now") is still in the code and the API from the f
 
 ### Open before the demo
 
-- **No pay page in the web app.** The client's page `/pay/{token}` doesn't exist in `web/` yet (the backend's `GET /api/pay/{token}` is ready). Pay links point to `KERDOS_PUBLIC_URL`, which is `localhost` by default, so a second phone can't open them until the app is reachable on the network.
+- **No pay page in the web app.** The client's page `/pay/{token}` doesn't exist in `web/` yet (the backend's `GET /api/pay/{token}` is ready). Pay links point to `KERDOS_PUBLIC_URL`, which is `localhost` by default, so nobody else can open them until the app is reachable on the network. The recorded demo doesn't need it.
 - **Reminders don't stop.** The sample policy leaves `max_reminders` empty, so after the third reminder Kerdos keeps sending the "final" tone. The plan is a maximum of 3.
-- **The whole demo hasn't been run end to end** on the laptop yet.
+- **The demo video isn't recorded yet.**
 - **Real services:** BoC consent (OTP step) and Jinius access, see [Integrations](#integrations).
 - **Google Sheets, not decided:** the proposal for the demo is a service account that writes to one shared spreadsheet. Giving each user their own sheet needs Google sign-in first.
 
 ### Sunday
 
-The deck and the 4-minute script follow [docs/pitch.md](docs/pitch.md): rehearse twice, record a backup demo video, check that the public repo is up to date.
+The deck and the 4-minute script follow [docs/pitch.md](docs/pitch.md): record the demo video and the backup screenshots, rehearse twice with the video, check that the public repo is up to date.
 
 **Principles:** 3 working features beat 6 broken ones. Keep the stack simple and easy to deploy.
 
