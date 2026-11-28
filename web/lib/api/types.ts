@@ -74,7 +74,97 @@ export type Invoice = {
   payment_link_url: string | null;
   sent_at: string | null;
   paid_at: string | null;
+  // Its status on Jinius (WaitingApproval, Approved, Paid, Rejected, Voided, InReview), "email_only"
+  // when the client isn't on Jinius, "" before it was sent.
+  jinius_status: string;
+  jinius_error?: string;
 };
+
+// Jinius VAT categories ("taxPercentage"): Cyprus's rates and the zero / exempt categories.
+export type TaxCode =
+  | "NineteenPercent"
+  | "NinePercent"
+  | "FivePercent"
+  | "ThreePercent"
+  | "None"
+  | "Exempted"
+  | "ReverseCharge"
+  | "ExportItem"
+  | "EeaIntraCommunity"
+  | "OutsideVatScope";
+
+export type NewInvoiceLine = {
+  description: string;
+  quantity_milli: number;
+  unit: "hour" | "day" | "item" | "service";
+  unit_price_cents: number;
+  tax_code: TaxCode;
+};
+
+export type NewInvoice = {
+  counterparty_id?: string;
+  counterparty_name?: string;
+  lines: NewInvoiceLine[];
+  exemption_reason?: string;
+  email?: string;
+};
+
+export type SentInvoice = Invoice & { email: Message | null };
+
+export type Counterparty = { id: string; name: string; email: string; phone: string; aliases: string[] };
+
+// The printed invoice: the same data as the PDF (Go field names).
+export type FormParty = { Name: string; Address: string[] | null; VAT: string; TIC: string; RegNo: string; Email: string };
+export type InvoiceForm = {
+  Number: string;
+  IssueDate: string;
+  DueDate: string;
+  Status: string;
+  Currency: string;
+  Seller: FormParty;
+  Buyer: FormParty;
+  Lines: { Description: string; Detail: string; Quantity: string; UnitPriceCents: number; VATLabel: string; NetCents: number; VATCents: number }[];
+  VATRows: { Label: string; BaseCents: number; VATCents: number }[] | null;
+  NetCents: number;
+  VATCents: number;
+  TotalCents: number;
+  PaidCents: number;
+  Notes: string[] | null;
+  IBAN: string;
+  PayURL: string;
+  Reference: string;
+  Terms: string[] | null;
+};
+
+// A client as a Jinius legal entity: two of VAT number, TIC and registration number are needed.
+export type CounterpartyTax = {
+  counterparty_id: string;
+  name: string;
+  vat_number: string;
+  tax_id: string;
+  reg_number: string;
+  address: string;
+  city: string;
+  postcode: string;
+  country_code: string;
+  on_jinius: boolean | null;
+  note?: string;
+};
+
+export type JiniusImportResult = {
+  emails: number;
+  provider: "jinius" | "mock";
+  imported: number;
+  linked: number;
+  existing: number;
+  skipped: number;
+  errors: string[];
+};
+
+export type SendAllResult = { sent: number; skipped: string[]; errors: string[] };
+export type GoLiveResult = { removed: number; live: boolean };
+
+export type JiniusSyncResult = { provider: "jinius" | "mock"; sent: number; updated: number; errors: string[]; at: string };
 
 // A user's Jinius account. The client secret is never part of it: only a mask.
 export type JiniusStatus = {
@@ -249,6 +339,8 @@ export type Dashboard = {
   today: string;
   clock_offset_days: number;
   demo: boolean;
+  // Went live: sample invoices removed, mock invoices refused, demo tools off.
+  live?: boolean;
   balance_cents: number | null;
   owed_cents: number;
   forecast: Forecast;

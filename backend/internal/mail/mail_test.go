@@ -153,3 +153,19 @@ func TestSMTPRefusesHeaderInjection(t *testing.T) {
 		t.Fatal("header injection was not refused")
 	}
 }
+
+func TestWriteBodyAttachments(t *testing.T) {
+	var b strings.Builder
+	writeBody(&b, Message{Body: "Hi\nthere", Attachments: []Attachment{{Name: `KRD-2026-0001.pdf`, ContentType: "application/pdf", Data: []byte("%PDF-1.4 x")}}})
+	s := b.String()
+	for _, want := range []string{"multipart/mixed; boundary=", "Hi\r\nthere", `filename="KRD-2026-0001.pdf"`, "JVBERi0xLjQgeA=="} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in\n%s", want, s)
+		}
+	}
+	var plain strings.Builder
+	writeBody(&plain, Message{Body: "x"})
+	if !strings.Contains(plain.String(), "text/plain") || strings.Contains(plain.String(), "multipart") {
+		t.Error(plain.String())
+	}
+}

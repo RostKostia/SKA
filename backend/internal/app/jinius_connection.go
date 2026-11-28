@@ -94,6 +94,7 @@ func (a *App) ConnectJinius(ctx context.Context, u User, environment, clientID, 
 		return JiniusStatus{}, err
 	}
 	a.jiniusTokens.Store(u.ID, &tokenEntry{source: source, secret: clientSecret})
+	a.forgetJiniusSwitch()
 	a.audit(ctx, a.DB, u.ID, "jinius.connected", "user", u.ID, map[string]any{"environment": environment, "client_id": clientID})
 	return a.JiniusConnection(ctx, u.ID)
 }
@@ -122,6 +123,7 @@ func (a *App) DisconnectJinius(ctx context.Context, u User) error {
 		return err
 	}
 	a.jiniusTokens.Delete(u.ID)
+	a.forgetJiniusSwitch()
 	a.audit(ctx, a.DB, u.ID, "jinius.disconnected", "user", u.ID, nil)
 	return nil
 }
@@ -129,18 +131,27 @@ func (a *App) DisconnectJinius(ctx context.Context, u User) error {
 // JiniusToken returns a valid Jinius access token for a connected user, from the cache or, after a
 // restart, by decrypting their stored secret. The user never enters their credentials again.
 func (a *App) JiniusToken(ctx context.Context, userID string) (string, error) {
+	entry, err := a.jiniusEntry(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	return a.freshToken(ctx, userID, entry)
+}
+
+// jiniusEntry is the user's token source, from the cache or rebuilt from the stored secret.
+func (a *App) jiniusEntry(ctx context.Context, userID string) (*tokenEntry, error) {
 	if v, ok := a.jiniusTokens.Load(userID); ok {
-		return a.freshToken(ctx, userID, v.(*tokenEntry))
+		return v.(*tokenEntry), nil
 	}
 	var environment, clientID string
 	var secretEnc []byte
 	err := a.DB.QueryRowContext(ctx, `SELECT environment, client_id, client_secret_enc FROM jinius_connections WHERE user_id = $1`, userID).
 		Scan(&environment, &clientID, &secretEnc)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", conflict("jinius_not_connected", "Connect your Jinius account on the Account page first.")
+		return nil, conflict("jinius_not_connected", "Connect your Jinius account on the Account page first.")
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var secret string
 	if a.TokenBox != nil {
@@ -150,15 +161,15 @@ func (a *App) JiniusToken(ctx context.Context, userID string) (string, error) {
 		err = errors.New("no token key")
 	}
 	if err != nil {
-		return "", &Error{Status: http.StatusServiceUnavailable, Code: "secret_key_missing", Message: "The stored Jinius secret cannot be opened with this server's KERDOS_TOKEN_KEY."}
+		return nil, &Error{Status: http.StatusServiceUnavailable, Code: "secret_key_missing", Message: "The stored Jinius secret cannot be opened with this server's KERDOS_TOKEN_KEY."}
 	}
 	base, err := a.jiniusBase(environment)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	entry := &tokenEntry{source: &jinius.TokenSource{BaseURL: base, ClientID: clientID, ClientSecret: secret}, secret: secret}
 	a.jiniusTokens.Store(userID, entry)
-	return a.freshToken(ctx, userID, entry)
+	return entry, nil
 }
 
 // freshToken asks the entry's source and records on the connection whether Jinius still accepts it.

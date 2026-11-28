@@ -29,6 +29,15 @@ import type {
   SheetsStatus,
   SignedIn,
   Team,
+  Counterparty,
+  CounterpartyTax,
+  InvoiceForm,
+  GoLiveResult,
+  JiniusImportResult,
+  SendAllResult,
+  JiniusSyncResult,
+  NewInvoice,
+  SentInvoice,
 } from "./types";
 
 // The Go backend's API (backend/README.md, "Endpoints"). Every backend call goes through this.
@@ -66,6 +75,17 @@ export interface ApiClient {
   listInvoices(filter?: { direction?: Direction; status?: string }): Promise<Invoice[]>;
   remindInvoice(id: string): Promise<Message>;
   cancelInvoice(id: string): Promise<Invoice>;
+  createInvoice(input: NewInvoice): Promise<SentInvoice>;
+  getInvoiceForm(id: string): Promise<InvoiceForm>;
+  getInvoice(id: string): Promise<Invoice>;
+  syncJinius(): Promise<JiniusSyncResult>;
+  importFromJinius(): Promise<JiniusImportResult>;
+  sendAllToJinius(): Promise<SendAllResult>;
+  goLive(): Promise<GoLiveResult>;
+  listCounterparties(): Promise<Counterparty[]>;
+  getCounterpartyTax(id: string): Promise<CounterpartyTax>;
+  findJiniusEmail(id: string): Promise<{ email: string; note: string }>;
+  saveCounterpartyTax(id: string, input: Partial<CounterpartyTax>): Promise<CounterpartyTax>;
   getJinius(): Promise<JiniusStatus>;
   connectJinius(input: { environment: string; client_id: string; client_secret: string }): Promise<JiniusStatus>;
   disconnectJinius(): Promise<void>;

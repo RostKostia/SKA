@@ -25,6 +25,7 @@ const invoice = (over: Partial<Invoice>): Invoice => ({
   payment_link_url: null,
   sent_at: null,
   paid_at: null,
+  jinius_status: "",
   ...over,
 });
 

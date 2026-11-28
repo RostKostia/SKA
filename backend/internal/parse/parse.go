@@ -30,6 +30,9 @@ type Line struct {
 	QuantityMilli  int64  `json:"quantity_milli"`
 	Unit           string `json:"unit"` // hour, day, item or service
 	UnitPriceCents int64  `json:"unit_price_cents"`
+	// TaxCode is the line's VAT category as Jinius names it (NineteenPercent, NinePercent,
+	// FivePercent, ThreePercent, None, Exempted…). Empty: the company's default rate.
+	TaxCode string `json:"tax_code,omitempty"`
 }
 
 // NetCents is round(quantity × unit price), half up, the same as the database's generated column.

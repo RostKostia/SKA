@@ -416,3 +416,114 @@ export async function applyCsv(content: string, previewToken: string): Promise<C
   if (out.ok) revalidatePath("/", "layout");
   return out;
 }
+
+// ----------------------------------------------------------------------------- e-invoicing
+
+// Pushes invoices that weren't sent yet to Jinius and pulls back their status (the worker also
+// does this every 15 minutes).
+export async function syncJinius(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().syncJinius();
+    if (res.provider !== "jinius") {
+      return { error: "Jinius isn't connected, so nothing went to Jinius. Connect it on the Account page (client id and secret), then sync again." };
+    }
+    const parts = ["Synced with Jinius", `${res.sent} sent`, `${res.updated} updated`];
+    if (res.errors.length) return { error: `${parts.join(", ")}. Problems: ${res.errors.join("; ")}` };
+    return `${parts.join(", ")}.`;
+  });
+}
+
+// Brings the invoices that are on Jinius into Kerdos. Reads only: nothing is sent.
+export async function importFromJinius(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().importFromJinius();
+    if (res.provider !== "jinius") {
+      return { error: "Jinius isn't connected, so there is nothing to import. Connect it on the Account page, then try again." };
+    }
+    const parts = [`${res.imported} new`];
+    if (res.linked) parts.push(`${res.linked} matched to existing invoices`);
+    if (res.existing) parts.push(`${res.existing} already here`);
+    if (res.skipped) parts.push(`${res.skipped} skipped (voided or empty)`);
+    if (res.emails) parts.push(`${res.emails} emails found`);
+    const text = `Imported from Jinius: ${parts.join(", ")}.`;
+    return res.errors.length ? { error: `${text} Problems: ${res.errors.join("; ")}` } : text;
+  });
+}
+
+// Issues every open invoice that isn't on Jinius yet. No second email goes out.
+export async function sendAllToJinius(data: FormData) {
+  await run(data, async () => {
+    const res = await getApi().sendAllToJinius();
+    const text = `Sent ${res.sent} invoice${res.sent === 1 ? "" : "s"} to Jinius.`;
+    const notes = [...res.skipped.map((s) => `Skipped ${s}`), ...res.errors];
+    return notes.length ? { error: `${text} ${notes.join("; ")}.` } : text;
+  });
+}
+
+// Removes the sample invoices and switches Kerdos to live: mock invoices are refused from now on.
+export async function goLive(data: FormData) {
+  await run(data, async () => {
+    if (text(data, "confirm") !== "yes") return { error: "Tick the box to confirm." };
+    const res = await getApi().goLive();
+    return `Kerdos is live. Removed ${res.removed} sample invoice${res.removed === 1 ? "" : "s"}; invoices now go only through Jinius.`;
+  });
+}
+
+// Looks a client's email up on Jinius (called from the invoice form). Returns it, saved, or a note.
+export async function findEmailOnJinius(counterpartyId: string): Promise<{ email: string; note: string }> {
+  try {
+    return await getApi().findJiniusEmail(counterpartyId);
+  } catch (error) {
+    if (error instanceof ApiError) return { email: "", note: error.message };
+    throw error;
+  }
+}
+
+// A client's VAT number, TIC, registration number and address, checked on Jinius.
+export async function saveCounterpartyTax(data: FormData) {
+  await run(data, async () => {
+    const t = await getApi().saveCounterpartyTax(text(data, "counterparty_id"), {
+      vat_number: text(data, "vat_number"),
+      tax_id: text(data, "tax_id"),
+      reg_number: text(data, "reg_number"),
+      address: text(data, "address"),
+      city: text(data, "city"),
+      postcode: text(data, "postcode"),
+      country_code: text(data, "country_code"),
+    });
+    const note = t.note ? ` ${t.note}` : "";
+    return t.on_jinius === false ? { error: `Saved ${t.name}'s tax details.${note}` } : `Saved ${t.name}'s tax details.${note}`;
+  });
+}
+
+// The "New invoice" form: lines come as JSON from the composer. The invoice is issued on Jinius
+// and emailed at once; then its page shows it.
+export async function createInvoice(data: FormData) {
+  const returnTo = safePath(data.get("returnTo"));
+  let notice = "";
+  let id = "";
+  try {
+    const sent = await getApi().createInvoice({
+      counterparty_id: text(data, "counterparty_id") || undefined,
+      counterparty_name: text(data, "counterparty_name") || undefined,
+      lines: JSON.parse(text(data, "lines") || "[]"),
+      exemption_reason: text(data, "exemption_reason") || undefined,
+      email: text(data, "email") || undefined,
+    });
+    id = sent.id;
+    const where =
+      sent.jinius_status === "email_only"
+        ? "by email only (the client isn't on Jinius yet)"
+        : sent.jinius_status
+          ? `on Jinius (${sent.jinius_status}) and by email`
+          : "by email";
+    const mail = sent.email && sent.email.status !== "sent" ? ` The email ${sent.email.status}: ${sent.email.error ?? ""}` : "";
+    notice = `Invoice ${sent.number} sent ${where}.${mail}`;
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    redirect(flash(returnTo, { error: error.message }));
+  }
+  revalidatePath("/", "layout");
+  redirect(flash(`/invoices/${id}`, { notice }));
+}

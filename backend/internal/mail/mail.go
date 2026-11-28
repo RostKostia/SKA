@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -20,6 +21,14 @@ import (
 
 type Message struct {
 	To, Subject, Body string
+	Attachments       []Attachment
+}
+
+// Attachment is a file sent with the email, e.g. the invoice PDF.
+type Attachment struct {
+	Name        string
+	ContentType string
+	Data        []byte
 }
 
 type Mailer interface {
@@ -31,7 +40,11 @@ type Log struct{ Log *slog.Logger }
 
 func (l Log) Provider() string { return "mock" }
 func (l Log) Send(_ context.Context, m Message) (string, error) {
-	l.Log.Info("email (not sent: no SMTP_HOST)", "to", m.To, "subject", m.Subject, "body", m.Body)
+	var files []string
+	for _, a := range m.Attachments {
+		files = append(files, fmt.Sprintf("%s (%d bytes)", a.Name, len(a.Data)))
+	}
+	l.Log.Info("email (not sent: no SMTP_HOST)", "to", m.To, "subject", m.Subject, "body", m.Body, "attachments", files)
 	return "logged-" + randomID(), nil
 }
 
@@ -72,8 +85,7 @@ func (s SMTP) Send(ctx context.Context, m Message) (string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: %s\r\n", from, m.To,
 		mime.QEncoding.Encode("utf-8", m.Subject), time.Now().Format(time.RFC1123Z), id)
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
-	b.WriteString(strings.ReplaceAll(m.Body, "\n", "\r\n"))
+	writeBody(&b, m)
 
 	dialTimeout, timeout := s.DialTimeout, s.Timeout
 	if dialTimeout == 0 {
@@ -130,6 +142,41 @@ func (s SMTP) Send(ctx context.Context, m Message) (string, error) {
 	}
 	_ = c.Quit()
 	return id, nil
+}
+
+// writeBody writes the MIME part of the message: plain text, or multipart/mixed with the
+// attachments base64-encoded.
+func writeBody(b *strings.Builder, m Message) {
+	text := strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")
+	if len(m.Attachments) == 0 {
+		b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+		b.WriteString(text)
+		return
+	}
+	boundary := "kerdos-" + randomID()
+	fmt.Fprintf(b, "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"%s\"\r\n\r\n", boundary)
+	fmt.Fprintf(b, "--%s\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n", boundary, text)
+	for _, a := range m.Attachments {
+		ct := a.ContentType
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+		name := strings.Map(func(r rune) rune {
+			if r == '"' || r == '\\' || r == '\r' || r == '\n' {
+				return -1
+			}
+			return r
+		}, a.Name)
+		fmt.Fprintf(b, "--%s\r\nContent-Type: %s; name=\"%s\"\r\nContent-Disposition: attachment; filename=\"%s\"\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+			boundary, ct, name, name)
+		enc := base64.StdEncoding.EncodeToString(a.Data)
+		for len(enc) > 76 {
+			b.WriteString(enc[:76] + "\r\n")
+			enc = enc[76:]
+		}
+		b.WriteString(enc + "\r\n")
+	}
+	fmt.Fprintf(b, "--%s--\r\n", boundary)
 }
 
 func randomID() string {

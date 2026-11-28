@@ -54,6 +54,7 @@ export const invoice: Invoice = {
   payment_link_url: "http://front/pay/inv1",
   sent_at: "2026-10-01T10:00:00Z",
   paid_at: null,
+  jinius_status: "",
 };
 
 const forecast: Forecast = {

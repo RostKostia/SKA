@@ -47,9 +47,13 @@ type App struct {
 
 	// Jinius: where its integration and production APIs are. A user's stored client secret is
 	// encrypted with TokenBox; without it nobody can connect a Jinius account.
-	JiniusURL           string // empty means the integration environment
-	JiniusProductionURL string // empty means production cannot be chosen
+	JiniusURL           string   // empty means the integration environment
+	JiniusProductionURL string   // empty means production cannot be chosen
 	jiniusTokens        sync.Map // user id -> *tokenEntry, so a connected user never re-enters credentials
+	// JiniusSyncEvery is how often the worker pushes unsent invoices to Jinius and pulls their
+	// status back (KERDOS_JINIUS_SYNC_INTERVAL, 15 minutes). Zero: every worker tick.
+	JiniusSyncEvery time.Duration
+	jiniusLastSync  time.Time
 
 	kick chan struct{}
 }

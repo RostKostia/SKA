@@ -29,6 +29,14 @@ import type {
   SheetsStatus,
   SignedIn,
   Team,
+  Counterparty,
+  CounterpartyTax,
+  InvoiceForm,
+  GoLiveResult,
+  JiniusImportResult,
+  SendAllResult,
+  JiniusSyncResult,
+  SentInvoice,
 } from "./types";
 
 type Options = {
@@ -113,6 +121,17 @@ export function createHttpApi(opts: Options): ApiClient {
       (await call<{ invoices: Invoice[] }>("GET", "/invoices", { query: filter })).invoices,
     remindInvoice: (id) => call<Message>("POST", `/invoices/${enc(id)}/remind`),
     cancelInvoice: (id) => call<Invoice>("POST", `/invoices/${enc(id)}/cancel`),
+    createInvoice: (input) => call<SentInvoice>("POST", "/invoices", { body: input }),
+    getInvoice: (id) => call<Invoice>("GET", `/invoices/${enc(id)}`),
+    getInvoiceForm: (id) => call<InvoiceForm>("GET", `/invoices/${enc(id)}/form`),
+    syncJinius: () => call<JiniusSyncResult>("POST", "/jinius/sync"),
+    importFromJinius: () => call<JiniusImportResult>("POST", "/jinius/import"),
+    sendAllToJinius: () => call<SendAllResult>("POST", "/jinius/send-all"),
+    goLive: () => call<GoLiveResult>("POST", "/company/go-live"),
+    listCounterparties: async () => (await call<{ counterparties: Counterparty[] }>("GET", "/counterparties")).counterparties,
+    getCounterpartyTax: (id) => call<CounterpartyTax>("GET", `/counterparties/${enc(id)}/tax`),
+    findJiniusEmail: (id) => call<{ email: string; note: string }>("POST", `/counterparties/${enc(id)}/jinius-email`),
+    saveCounterpartyTax: (id, input) => call<CounterpartyTax>("PUT", `/counterparties/${enc(id)}/tax`, { body: input }),
     getJinius: () => call<JiniusStatus>("GET", "/me/jinius"),
     connectJinius: (input) => call<JiniusStatus>("PUT", "/me/jinius", { body: input }),
     disconnectJinius: async () => {

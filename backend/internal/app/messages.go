@@ -226,7 +226,16 @@ func (a *App) sendNext(ctx context.Context, messageID string) (string, error) {
 			_, err = tx.ExecContext(ctx, `UPDATE outbound_messages SET status = 'cancelled', error = $2 WHERE id = $1`, id, "not sent: "+reason)
 			return err
 		}
-		providerID, sendErr := a.Mailer.Send(ctx, mail.Message{To: to, Subject: subject, Body: body})
+		msg := mail.Message{To: to, Subject: subject, Body: body}
+		if invoiceID != "" && (kind == "invoice" || kind == "upcoming" || kind == "overdue") {
+			// The invoice itself rides on the email and on every reminder, as it stands now.
+			if e, err := a.loadEinvoice(ctx, tx, invoiceID, true); err != nil {
+				a.Log.Warn("invoice PDF not attached", "invoice", invoiceID, "err", err)
+			} else {
+				msg.Attachments = []mail.Attachment{{Name: e.Jinius.PDFName, ContentType: "application/pdf", Data: e.Jinius.PDF}}
+			}
+		}
+		providerID, sendErr := a.Mailer.Send(ctx, msg)
 		if sendErr != nil {
 			a.Log.Warn("email failed", "to", to, "err", sendErr)
 			status = "failed"
@@ -348,8 +357,13 @@ func (a *App) Run(ctx context.Context, every time.Duration) {
 		if _, err := a.SettlePendingPayments(ctx); err != nil && ctx.Err() == nil {
 			a.Log.Error("settle pending payments", "err", err)
 		}
-		if _, err := a.SyncJiniusInvoices(ctx); err != nil && ctx.Err() == nil {
-			a.Log.Error("sync Jinius invoices", "err", err)
+		if time.Since(a.jiniusLastSync) >= a.JiniusSyncEvery {
+			res, err := a.SyncJinius(ctx, User{})
+			if err != nil && ctx.Err() == nil {
+				a.Log.Error("sync Jinius", "err", err)
+			} else if len(res.Errors) > 0 || res.Sent > 0 || res.Updated > 0 {
+				a.Log.Info("synced Jinius", "provider", res.Provider, "sent", res.Sent, "updated", res.Updated, "errors", res.Errors)
+			}
 		}
 		if _, err := a.SendQueued(ctx); err != nil && ctx.Err() == nil {
 			a.Log.Error("send emails", "err", err)
