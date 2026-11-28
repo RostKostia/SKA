@@ -35,6 +35,10 @@ func testApp(t *testing.T, mock jinius.Mock) (*App, *sql.DB) {
 	if err := a.ResetDemo(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	// A reset keeps accounts, and with them each user's reminder settings: start every test without any.
+	if _, err := db.Exec(`TRUNCATE user_reminder_settings, user_reminder_templates`); err != nil {
+		t.Fatal(err)
+	}
 	return a, db
 }
 

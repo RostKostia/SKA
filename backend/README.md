@@ -89,6 +89,12 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `GET /api/messages?invoice_id=&kind=` | The email log |
 | `POST /api/messages/{id}/retry` | Send a failed email again, at once (after fixing the SMTP settings, say). Only `failed` emails |
 | `GET /api/reminders/settings` | The reminder policy and the email templates |
+| `GET /api/reminders/mine` · `PUT /api/reminders/mine` | The signed-in user's own reminder schedule (days before the due date, on the due date, first and repeat days after, maximum, timezone, quiet hours) and their four reminder wordings |
+| `PUT /api/reminders/templates` · `DELETE /api/reminders/templates?kind=&tone=` | Save or reset one wording. `{{customerName}}`, `{{invoiceNumber}}`, `{{amount}}`, `{{currency}}`, `{{dueDate}}`, `{{daysOverdue}}` only; any other placeholder is refused |
+| `POST /api/reminders/preview` · `POST /api/reminders/test` | A wording filled in with sample values (with an HTML-escaped copy), and the same emailed to the signed-in user |
+| `GET /api/reminders/schedule` | Every open receivable's frequency, whose setting it follows, whether its text is custom, and its next reminder or why none is left |
+| `PUT /api/invoices/{id}/reminders` · `DELETE ...` · `POST /api/reminders/apply` | One invoice's own schedule and wording, resetting it, and the same change for many invoices at once (all or nothing) |
+| `GET /api/unsubscribe/{token}` · `POST /api/unsubscribe/{token}` | **Public.** The opt-out link in every reminder email: which client it is for, and opting out |
 | `POST /api/demo/skip {days}` · `POST /api/demo/reset` | The demo's "Skip time", and a reset to the sample story. Reset keeps accounts; with `KERDOS_AUTH=accounts` only the owner may reset |
 | `GET /api/pay/{token}` · `POST /api/pay/{token}` | **Public.** The client's invoice page and "Pay now": a payment through Jinius OneBank, which counts only once Jinius reports it completed (mock until the real client exists) |
 | `POST /api/pay/{token}/declare` | **Public.** "I already paid" (Jinius `markAsPaid`): records the claim for the issuer; the invoice stays unpaid |
@@ -108,6 +114,15 @@ Kerdos never records money as received, or an invoice as paid, on the user's say
 Kerdos never calls Jinius's issuer-only `setAsPaid` endpoints. A bank statement line only ever becomes a *suggestion* (`payment_suggestions`, shown as "Bank match" on the invoices page); it never becomes a payment.
 
 The rule is enforced in three places: one Go function (`recordPayment`) inserts payments and only the three flows call it (`TestOnlyConfirmedFlowsRecordPayments` reads the source to prove it); every payment row carries its `basis` and its evidence; and database triggers refuse a payment without a basis, a hand-made `paid` status, and any change to a recorded payment. The old manual methods `cash` and `other` are gone. The sample data is the one exception: it is marked `demo_seed`, which only the seed loader may use.
+
+## Reminders per user
+
+Each user sets how reminders go out for the invoices they created (`invoices.created_by`; invoices from before belong to the owner) and can edit the wording. One invoice can override both. Without any of that the company's policy and templates apply, exactly as before. The order is: the invoice's override, then its owner's settings, then the company policy.
+
+- **Schedule.** Days before the due date, optionally the due date itself, then a first reminder and a repeat every N days after, up to a maximum. `internal/remind` calculates the next one (`NextReminder`) and is covered by unit tests.
+- **Timezone and night.** Automatic reminders wait out the owner's quiet hours (default 21:00 to 08:00, Asia/Nicosia) and go out in the morning. Manual "Remind now" is not held back.
+- **Stop rules.** A reminder is dropped right before sending if the invoice was paid, voided (cancelled) or financed, or the client opted out. A reminder slot is never sent twice (its dedupe key). `outbound_messages` is the log.
+- **Opt-out.** Every reminder email ends with a link to `/unsubscribe/{token}`; opting out stops reminders to that client.
 
 ## Emails
 
@@ -176,6 +191,7 @@ docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000002_accounts.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000003_theme.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000004_confirmed_payments.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000005_user_reminders.up.sql
 KERDOS_TEST_DATABASE_URL="postgres://kerdos:<password>@127.0.0.1:5432/kerdos_test?sslmode=disable" go test ./internal/httpapi/
 ```
 

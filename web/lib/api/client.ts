@@ -8,12 +8,18 @@ import type {
   Forecast,
   Invoice,
   Message,
+  MyReminderSettings,
+  MyReminders,
   Offer,
+  OptOut,
   PaymentDeclaration,
   PaymentSuggestion,
   Invite,
   InviteInfo,
   ReminderPolicy,
+  ReminderPreview,
+  ReminderRow,
+  ReminderRule,
   SignedIn,
   Team,
 } from "./types";
@@ -52,6 +58,18 @@ export interface ApiClient {
   listInvoices(filter?: { direction?: Direction; status?: string }): Promise<Invoice[]>;
   remindInvoice(id: string): Promise<Message>;
   cancelInvoice(id: string): Promise<Invoice>;
+  getMyReminders(): Promise<MyReminders>;
+  saveMyReminders(settings: Omit<MyReminderSettings, "custom">): Promise<MyReminderSettings>;
+  saveReminderTemplate(wording: { kind: string; tone: string; subject: string; body: string }): Promise<void>;
+  resetReminderTemplate(kind: string, tone: string): Promise<void>;
+  previewReminder(subject: string, body: string): Promise<ReminderPreview>;
+  sendTestReminder(subject: string, body: string): Promise<void>;
+  getReminderSchedule(): Promise<ReminderRow[]>;
+  saveInvoiceReminder(id: string, rule: ReminderRule): Promise<void>;
+  resetInvoiceReminder(id: string): Promise<void>;
+  applyReminderRule(invoiceIds: string[], rule: ReminderRule): Promise<number>;
+  getOptOut(token: string): Promise<OptOut>;
+  optOut(token: string): Promise<OptOut>;
   listPaymentDeclarations(): Promise<PaymentDeclaration[]>;
   decidePaymentDeclaration(id: string, decision: "accept" | "decline"): Promise<PaymentDeclaration>;
   listPaymentSuggestions(): Promise<PaymentSuggestion[]>;

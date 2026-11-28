@@ -135,6 +135,52 @@ describe("createHttpApi (accounts)", () => {
     ]);
   });
 
+  it("reads and saves the user's own reminder settings", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ settings: { every_days: 3 }, templates: [], placeholders: ["amount"] }));
+    expect(await api(fetchImpl).getMyReminders()).toMatchObject({ placeholders: ["amount"] });
+    await api(fetchImpl).saveMyReminders({ enabled: true, before_due_days: [7], on_due_date: true, first_after_due_days: 3, every_days: 3, max_reminders: 5, timezone: "Asia/Nicosia", quiet_from: "21:00", quiet_to: "08:00" });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["GET http://go:8080/api/reminders/mine", "PUT http://go:8080/api/reminders/mine"]);
+    expect(JSON.parse(calls[1].body!)).toMatchObject({ before_due_days: [7], timezone: "Asia/Nicosia" });
+  });
+
+  it("saves, resets, previews and test-sends a reminder wording", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ ok: true }));
+    const client = api(fetchImpl);
+    await client.saveReminderTemplate({ kind: "overdue", tone: "firm", subject: "S", body: "B" });
+    await client.resetReminderTemplate("overdue", "firm");
+    await client.previewReminder("S", "B");
+    await client.sendTestReminder("S", "B");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "PUT http://go:8080/api/reminders/templates",
+      "DELETE http://go:8080/api/reminders/templates?kind=overdue&tone=firm",
+      "POST http://go:8080/api/reminders/preview",
+      "POST http://go:8080/api/reminders/test",
+    ]);
+  });
+
+  it("lists the reminder schedule and sets one invoice's override or many at once", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ reminders: [{ invoice_id: "i1" }], updated: 2, ok: true }));
+    const client = api(fetchImpl);
+    expect(await client.getReminderSchedule()).toEqual([{ invoice_id: "i1" }]);
+    await client.saveInvoiceReminder("i 1", { every_days: 7 });
+    await client.resetInvoiceReminder("i 1");
+    await client.applyReminderRule(["i1", "i2"], { every_days: 7 });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET http://go:8080/api/reminders/schedule",
+      "PUT http://go:8080/api/invoices/i%201/reminders",
+      "DELETE http://go:8080/api/invoices/i%201/reminders",
+      "POST http://go:8080/api/reminders/apply",
+    ]);
+    expect(JSON.parse(calls[3].body!)).toEqual({ invoice_ids: ["i1", "i2"], rule: { every_days: 7 } });
+  });
+
+  it("reads and uses the opt-out link", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ client: "Maria", company: "Studio", opted_out: false }));
+    expect(await api(fetchImpl).getOptOut("tok")).toMatchObject({ client: "Maria" });
+    await api(fetchImpl).optOut("tok");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["GET http://go:8080/api/unsubscribe/tok", "POST http://go:8080/api/unsubscribe/tok"]);
+  });
+
   it("lists bank statement lines that may match an invoice", async () => {
     const { calls, fetchImpl } = fakeFetch(() => json({ suggestions: [{ id: "s1" }] }));
     expect(await api(fetchImpl).listPaymentSuggestions()).toEqual([{ id: "s1" }]);

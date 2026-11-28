@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { acceptPayment, cancelInvoice, declinePayment, remindInvoice } from "@/app/(app)/actions";
+import { acceptPayment, applyReminders, cancelInvoice, declinePayment, remindInvoice } from "@/app/(app)/actions";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
+import { ReminderEditor } from "@/components/reminders/ReminderEditor";
+import { ReminderFields } from "@/components/reminders/ReminderFields";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -12,7 +14,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/Table";
 import { getApi } from "@/lib/api";
-import type { Direction, DisplayStatus, Invoice, PaymentDeclaration, PaymentSuggestion } from "@/lib/api/types";
+import type { Direction, DisplayStatus, Invoice, PaymentDeclaration, PaymentSuggestion, ReminderRow } from "@/lib/api/types";
 import { formatDate, formatMoney } from "@/lib/format";
 import { fold } from "@/lib/search";
 import { statusMeta } from "@/lib/status";
@@ -58,13 +60,15 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   let invoices: Invoice[];
   let declarations: PaymentDeclaration[] = [];
   let suggestions: PaymentSuggestion[] = [];
+  let schedule: ReminderRow[] = [];
   try {
     const api = getApi();
     const receivable = direction === "receivable";
-    [invoices, declarations, suggestions] = await Promise.all([
+    [invoices, declarations, suggestions, schedule] = await Promise.all([
       api.listInvoices({ direction, status }),
       receivable ? api.listPaymentDeclarations() : Promise.resolve([]),
       receivable ? api.listPaymentSuggestions() : Promise.resolve([]),
+      receivable ? api.getReminderSchedule() : Promise.resolve([]),
     ]);
   } catch (error) {
     return apiErrorView(error);
@@ -72,6 +76,8 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   // A declaration is a client's word; a bank match is a hint. Neither pays the invoice.
   const declared = new Map(declarations.map((d) => [d.invoice_id, d]));
   const bankMatch = new Set(suggestions.map((s) => s.invoice_id));
+  const reminders = new Map(schedule.map((r) => [r.invoice_id, r]));
+  const showReminders = direction === "receivable";
   const key = SORTS[sort].key;
   const shown = invoices
     .filter((i) => !needle || fold(`${i.counterparty_name} ${i.number} ${i.description}`).includes(needle))
@@ -154,18 +160,33 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
           <Table caption={direction === "receivable" ? "Receivable invoices" : "Payable invoices"}>
             <THead>
               <Tr>
+                {showReminders ? <Th><span className="sr-only">Select</span></Th> : null}
                 <Th>Number</Th>
                 <Th>{direction === "receivable" ? "Client" : "Supplier"}</Th>
                 <Th className="text-right">Amount</Th>
                 <Th>Issued</Th>
                 <Th>Due</Th>
                 <Th>Status</Th>
+                {showReminders ? (
+                  <>
+                    <Th>Reminder text</Th>
+                    <Th>Frequency</Th>
+                    <Th>Next reminder</Th>
+                  </>
+                ) : null}
                 <Th><span className="sr-only">Actions</span></Th>
               </Tr>
             </THead>
             <TBody>
               {shown.map((i) => (
                 <Tr key={i.id}>
+                  {showReminders ? (
+                    <Td>
+                      {reminders.has(i.id) ? (
+                        <input type="checkbox" name="ids" value={i.id} form="bulk-reminders" aria-label={`Select ${i.number}`} className="size-4 accent-[var(--accent)]" />
+                      ) : null}
+                    </Td>
+                  ) : null}
                   <Th scope="row" className="whitespace-nowrap text-left font-medium normal-case tracking-normal text-foreground">{i.number}</Th>
                   <Td>
                     <span className="block max-w-56 truncate" title={i.counterparty_name}>{i.counterparty_name}</span>
@@ -188,8 +209,31 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                       ) : null}
                     </div>
                   </Td>
+                  {showReminders ? (
+                    <>
+                      <Td>{reminders.has(i.id) ? <Badge tone={reminders.get(i.id)!.custom_text ? "info" : "neutral"}>{reminders.get(i.id)!.custom_text ? "Custom" : "Standard"}</Badge> : null}</Td>
+                      <Td>
+                        {reminders.has(i.id) ? (
+                          <span className="grid max-w-60 gap-0.5 text-sm">
+                            <span>{reminders.get(i.id)!.summary}</span>
+                            <span className="text-xs text-muted">
+                              {{ invoice: "Set for this invoice", you: "From your settings", company: "Company default" }[reminders.get(i.id)!.source]}
+                            </span>
+                          </span>
+                        ) : null}
+                      </Td>
+                      <Td className="whitespace-nowrap text-sm">
+                        {reminders.has(i.id)
+                          ? reminders.get(i.id)!.next_date
+                            ? formatDate(reminders.get(i.id)!.next_date!)
+                            : <span className="text-muted">{reminders.get(i.id)!.stopped}</span>
+                          : null}
+                      </Td>
+                    </>
+                  ) : null}
                   <Td className="whitespace-nowrap text-right">
                     <div className="flex justify-end gap-2">
+                      {reminders.has(i.id) ? <ReminderEditor row={reminders.get(i.id)!} number={i.number} returnTo={returnTo} /> : null}
                       {declared.has(i.id) ? (
                         <>
                           <form action={acceptPayment}>
@@ -226,6 +270,20 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
           </Table>
         </div>
       )}
+
+      {showReminders && schedule.length > 0 ? (
+        <form id="bulk-reminders" action={applyReminders} className="reveal grid gap-4 rounded-lg border border-border bg-surface p-5" style={{ "--i": 4 } as React.CSSProperties}>
+          <div className="grid gap-1">
+            <h2 className="text-base font-semibold">Apply to selected rows</h2>
+            <p className="text-sm text-muted">Tick invoices in the table, set what should change and leave the rest blank to keep following your settings.</p>
+          </div>
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <ReminderFields />
+          <div>
+            <Button type="submit">Apply to selected rows</Button>
+          </div>
+        </form>
+      ) : null}
     </div>
   );
 }

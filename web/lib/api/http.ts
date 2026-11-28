@@ -9,12 +9,17 @@ import type {
   Forecast,
   Invoice,
   Message,
+  MyReminderSettings,
+  MyReminders,
   Offer,
+  OptOut,
   PaymentDeclaration,
   PaymentSuggestion,
   Invite,
   InviteInfo,
   ReminderPolicy,
+  ReminderPreview,
+  ReminderRow,
   SignedIn,
   Team,
 } from "./types";
@@ -97,6 +102,29 @@ export function createHttpApi(opts: Options): ApiClient {
       (await call<{ invoices: Invoice[] }>("GET", "/invoices", { query: filter })).invoices,
     remindInvoice: (id) => call<Message>("POST", `/invoices/${enc(id)}/remind`),
     cancelInvoice: (id) => call<Invoice>("POST", `/invoices/${enc(id)}/cancel`),
+    getMyReminders: () => call<MyReminders>("GET", "/reminders/mine"),
+    saveMyReminders: (settings) => call<MyReminderSettings>("PUT", "/reminders/mine", { body: settings }),
+    saveReminderTemplate: async (wording) => {
+      await call("PUT", "/reminders/templates", { body: wording });
+    },
+    resetReminderTemplate: async (kind, tone) => {
+      await call("DELETE", "/reminders/templates", { query: { kind, tone } });
+    },
+    previewReminder: (subject, body) => call<ReminderPreview>("POST", "/reminders/preview", { body: { subject, body } }),
+    sendTestReminder: async (subject, body) => {
+      await call("POST", "/reminders/test", { body: { subject, body } });
+    },
+    getReminderSchedule: async () => (await call<{ reminders: ReminderRow[] }>("GET", "/reminders/schedule")).reminders,
+    saveInvoiceReminder: async (id, rule) => {
+      await call("PUT", `/invoices/${enc(id)}/reminders`, { body: rule });
+    },
+    resetInvoiceReminder: async (id) => {
+      await call("DELETE", `/invoices/${enc(id)}/reminders`);
+    },
+    applyReminderRule: async (invoiceIds, rule) =>
+      (await call<{ updated: number }>("POST", "/reminders/apply", { body: { invoice_ids: invoiceIds, rule } })).updated,
+    getOptOut: (token) => call<OptOut>("GET", `/unsubscribe/${enc(token)}`),
+    optOut: (token) => call<OptOut>("POST", `/unsubscribe/${enc(token)}`),
     listPaymentDeclarations: async () => (await call<{ declarations: PaymentDeclaration[] }>("GET", "/payment-declarations")).declarations,
     decidePaymentDeclaration: (id, decision) => call<PaymentDeclaration>("POST", `/payment-declarations/${enc(id)}/${decision}`),
     listPaymentSuggestions: async () => (await call<{ suggestions: PaymentSuggestion[] }>("GET", "/payment-suggestions")).suggestions,

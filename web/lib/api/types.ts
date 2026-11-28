@@ -76,6 +76,62 @@ export type Invoice = {
   paid_at: string | null;
 };
 
+// A user's own reminder schedule. custom is false while these are only the starting values.
+export type MyReminderSettings = {
+  enabled: boolean;
+  before_due_days: number[];
+  on_due_date: boolean;
+  first_after_due_days: number;
+  every_days: number;
+  max_reminders: number;
+  timezone: string;
+  quiet_from: string;
+  quiet_to: string;
+  custom: boolean;
+};
+
+// One reminder's wording, in {{placeholders}}. custom is false for the starting text.
+export type ReminderWording = { kind: "upcoming" | "overdue"; tone: string; label: string; subject: string; body: string; custom: boolean };
+
+export type MyReminders = { settings: MyReminderSettings; templates: ReminderWording[]; placeholders: string[] };
+
+// A wording filled in with sample values. The html_ fields are escaped.
+export type ReminderPreview = { subject: string; body: string; html_subject: string; html_body: string; unknown_placeholders: string[] };
+
+// An invoice's own schedule and wording. A missing field means "use my setting".
+export type ReminderRule = {
+  enabled?: boolean;
+  before_due_days?: number[];
+  on_due_date?: boolean;
+  first_after_due_days?: number;
+  every_days?: number;
+  max_reminders?: number;
+  subject?: string;
+  body?: string;
+};
+
+// One open invoice's reminder state, for the invoices table.
+export type ReminderRow = {
+  invoice_id: string;
+  source: "invoice" | "you" | "company";
+  summary: string;
+  custom_text: boolean;
+  next_date: string | null;
+  next_kind?: "upcoming" | "overdue";
+  stopped?: string;
+  enabled: boolean;
+  before_due_days: number[];
+  on_due_date: boolean;
+  first_after_due_days: number;
+  every_days: number;
+  max_reminders: number;
+  subject?: string;
+  body?: string;
+};
+
+// The opt-out page: whose reminders the link in an email controls.
+export type OptOut = { client: string; company: string; opted_out: boolean };
+
 // A client's "I paid", waiting for the issuer to accept or decline it. The invoice stays unpaid until then.
 export type PaymentDeclaration = {
   id: string;

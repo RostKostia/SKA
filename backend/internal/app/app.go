@@ -36,6 +36,9 @@ type App struct {
 	Demo          bool   // enables skip time and reset
 	SeedFile      string
 	FeeBP         int64 // sample fee on simulated financing offers, in basis points
+	// Clock is the time automatic reminders are held against their owner's quiet hours. The server
+	// sets it; when nil (in tests) reminders are never held back.
+	Clock func() time.Time
 
 	kick chan struct{}
 }

@@ -7,6 +7,8 @@ import { getApi } from "@/lib/api";
 import { ApiError } from "@/lib/api/client";
 import { flash, safePath } from "@/lib/flash";
 import { formatMoneyCompact } from "@/lib/format";
+import type { ReminderPreview } from "@/lib/api/types";
+import { ruleFromForm, settingsFromForm } from "@/lib/reminders";
 import { currentWebOrigin, endSession, INVITE_LINK_COOKIE } from "@/lib/session";
 
 const text = (data: FormData, name: string) => String(data.get(name) ?? "").trim();
@@ -106,6 +108,89 @@ export async function signOutEverywhere() {
   }
   await endSession();
   redirect(flash("/login", { notice: "You're signed out on every device." }));
+}
+
+// ---------------------------------------------------------------- reminders
+
+const field = (data: FormData) => (name: string) => String(data.get(name) ?? "");
+
+export async function saveMyReminders(data: FormData) {
+  await run(data, async () => {
+    const parsed = settingsFromForm(field(data));
+    if ("error" in parsed) throw new ApiError(400, "bad_schedule", parsed.error);
+    await getApi().saveMyReminders(parsed.settings);
+    return "Saved your reminder schedule.";
+  });
+}
+
+export async function saveTemplate(data: FormData) {
+  await run(data, async () => {
+    await getApi().saveReminderTemplate({ kind: text(data, "kind"), tone: text(data, "tone"), subject: text(data, "subject"), body: text(data, "body") });
+    return "Saved.";
+  });
+}
+
+export async function resetTemplate(data: FormData) {
+  await run(data, async () => {
+    await getApi().resetReminderTemplate(text(data, "kind"), text(data, "tone"));
+    return "Back to the standard wording.";
+  });
+}
+
+// For the editor's live preview and its "send test to me": called from the browser, so they answer
+// with a result instead of redirecting.
+export async function previewReminder(subject: string, body: string): Promise<ReminderPreview | { error: string }> {
+  try {
+    return await getApi().previewReminder(subject, body);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { error: error.message };
+  }
+}
+
+export async function sendTestReminder(subject: string, body: string): Promise<{ sent: true } | { error: string }> {
+  try {
+    await getApi().sendTestReminder(subject, body);
+    return { sent: true };
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { error: error.message };
+  }
+}
+
+export async function saveInvoiceReminder(data: FormData) {
+  await run(data, async () => {
+    const parsed = ruleFromForm(field(data));
+    if ("error" in parsed) throw new ApiError(400, "bad_schedule", parsed.error);
+    await getApi().saveInvoiceReminder(text(data, "id"), parsed.rule);
+    return "Saved the reminders for this invoice.";
+  });
+}
+
+export async function resetInvoiceReminder(data: FormData) {
+  await run(data, async () => {
+    await getApi().resetInvoiceReminder(text(data, "id"));
+    return "This invoice follows your reminder settings again.";
+  });
+}
+
+export async function applyReminders(data: FormData) {
+  await run(data, async () => {
+    const ids = data.getAll("ids").map(String);
+    if (ids.length === 0) throw new ApiError(400, "bad_selection", "Select at least one invoice first.");
+    const parsed = ruleFromForm(field(data));
+    if ("error" in parsed) throw new ApiError(400, "bad_schedule", parsed.error);
+    const updated = await getApi().applyReminderRule(ids, parsed.rule);
+    return `Updated the reminders of ${updated} ${updated === 1 ? "invoice" : "invoices"}.`;
+  });
+}
+
+// The opt-out page: the client's own choice, so it needs no sign-in.
+export async function optOutOfReminders(data: FormData) {
+  await run(data, async () => {
+    await getApi().optOut(text(data, "token"));
+    return "Done. You will not get these reminders any more.";
+  });
 }
 
 // Saves the signed-in user's theme. The browser keeps its own copy, so a failure here only means

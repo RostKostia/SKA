@@ -58,6 +58,7 @@ func run(log *slog.Logger) error {
 		Log:       log,
 		Parser:    ai.Rules{},
 		Deliverer: jinius.Mock{PublicURL: cfg.PublicURL},
+		Clock:     time.Now,
 		Mailer:    mail.Log{Log: log},
 		PublicURL: cfg.PublicURL,
 		Demo:      cfg.Demo,
