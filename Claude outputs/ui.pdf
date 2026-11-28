@@ -1,0 +1,102 @@
+%PDF-1.4
+%ту╧╙
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 4947 >>
+stream
+BT 0.070 0.070 0.070 rg /F2 28.00 Tf 40.00 769.89 Td (INVOICE) Tj ET
+BT 0.070 0.070 0.070 rg /F2 9.50 Tf 317.64 789.89 Td (Invoice Number) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 486.64 789.89 Td (KRD-2026-0006) Tj ET
+BT 0.070 0.070 0.070 rg /F2 9.50 Tf 317.64 773.89 Td (Invoice Date) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 501.41 773.89 Td (28 Nov 2026) Tj ET
+BT 0.070 0.070 0.070 rg /F2 9.50 Tf 317.64 757.89 Td (Due Date) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 501.41 757.89 Td (12 Dec 2026) Tj ET
+0.800 0.800 0.800 rg 40.00 735.39 515.28 2.50 re f
+BT 0.070 0.070 0.070 rg /F2 13.00 Tf 40.00 711.89 Td (From) Tj ET
+BT 0.070 0.070 0.070 rg /F2 13.00 Tf 317.64 711.89 Td (Bill To) Tj ET
+BT 0.070 0.070 0.070 rg /F2 8.50 Tf 40.00 689.89 Td (Company) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 40.00 677.89 Td (Nicosia Studio) Tj ET
+BT 0.070 0.070 0.070 rg /F2 8.50 Tf 40.00 659.39 Td (Email) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 40.00 647.39 Td (owner@example.com) Tj ET
+BT 0.070 0.070 0.070 rg /F2 8.50 Tf 317.64 689.89 Td (Company) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 317.64 677.89 Td (Kostas Hadjis) Tj ET
+BT 0.070 0.070 0.070 rg /F2 8.50 Tf 317.64 659.39 Td (Email) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 317.64 647.39 Td (kostas@example.com) Tj ET
+0.800 0.800 0.800 RG 0.60 w [1 2] 0 d 40.00 622.89 m 555.28 622.89 l S
+BT 0.070 0.070 0.070 rg /F2 13.00 Tf 40.00 596.89 Td (Products) Tj ET
+0.290 0.290 0.290 rg 40.00 560.89 515.28 26.00 re f
+BT 1.000 1.000 1.000 rg /F2 9.00 Tf 48.00 570.39 Td (Description) Tj ET
+BT 1.000 1.000 1.000 rg /F2 9.00 Tf 281.50 570.39 Td (Quantity) Tj ET
+BT 1.000 1.000 1.000 rg /F2 9.00 Tf 357.99 570.39 Td (Unit Price) Tj ET
+BT 1.000 1.000 1.000 rg /F2 9.00 Tf 437.00 570.39 Td (VAT) Tj ET
+BT 1.000 1.000 1.000 rg /F2 9.00 Tf 513.29 570.39 Td (Amount) Tj ET
+BT 0.070 0.070 0.070 rg /F2 9.50 Tf 48.00 545.89 Td (Plumbing work, bathroom refit) Tj ET
+BT 0.420 0.420 0.420 rg /F1 8.50 Tf 48.00 533.89 Td (3 hours ╫ А40.00) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 312.72 545.89 Td (3) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 370.95 545.89 Td (А40.00) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 435.99 545.89 Td (19%) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 512.95 545.89 Td (А120.00) Tj ET
+0.800 0.800 0.800 RG 0.50 w [] 0 d 40.00 525.89 m 555.28 525.89 l S
+BT 0.070 0.070 0.070 rg /F2 9.50 Tf 48.00 510.89 Td (Pipe fittings) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 304.80 510.89 Td (1.5) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 376.23 510.89 Td (А3.33) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 441.27 510.89 Td (5%) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 523.51 510.89 Td (А5.00) Tj ET
+0.800 0.800 0.800 RG 0.50 w [] 0 d 40.00 501.89 m 555.28 501.89 l S
+BT 0.070 0.070 0.070 rg /F2 9.50 Tf 48.00 486.89 Td (Safety training) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 312.72 486.89 Td (1) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 370.95 486.89 Td (А50.00) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 422.80 486.89 Td (Exempt) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 518.23 486.89 Td (А50.00) Tj ET
+0.800 0.800 0.800 RG 0.50 w [] 0 d 40.00 477.89 m 555.28 477.89 l S
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 300.00 455.89 Td (Subtotal \(net\)) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 512.95 455.89 Td (А175.00) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 300.00 440.89 Td (VAT 19% on А120.00) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 518.23 440.89 Td (А22.80) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 300.00 425.89 Td (VAT 5% on А5.00) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 523.51 425.89 Td (А0.25) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 300.00 410.89 Td (Exempt on А50.00) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.50 Tf 523.51 410.89 Td (А0.00) Tj ET
+0.800 0.800 0.800 RG 0.60 w [] 0 d 300.00 398.89 m 555.28 398.89 l S
+BT 0.070 0.070 0.070 rg /F1 10.00 Tf 300.00 374.89 Td (Total) Tj ET
+BT 0.070 0.070 0.070 rg /F2 20.00 Tf 475.00 372.89 Td (А198.05) Tj ET
+BT 0.070 0.070 0.070 rg /F2 11.00 Tf 40.00 338.89 Td (Additional Notes) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 200.00 338.89 Td (Pay by bank transfer to IBAN CY00 0000 0000 0000 0000 0000 0000, quoting) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 200.00 326.89 Td (KRD-2026-0006.) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 200.00 314.89 Td (Pay online: http://localhost:3000/pay/036a78b7001e6dc3c3cbb5e02c75d9e7) Tj ET
+BT 0.070 0.070 0.070 rg /F1 9.00 Tf 200.00 302.89 Td (Exempt: Exempt from VAT) Tj ET
+0.800 0.800 0.800 rg 40.00 91.00 515.28 1.50 re f
+BT 0.070 0.070 0.070 rg /F2 7.00 Tf 40.00 78.50 Td (TERMS AND CONDITIONS) Tj ET
+BT 0.070 0.070 0.070 rg /F1 7.00 Tf 40.00 67.50 Td (1. Payment is due within 14 days of the invoice date, by 12 Dec 2026.) Tj ET
+BT 0.070 0.070 0.070 rg /F1 7.00 Tf 40.00 58.00 Td (2. Please quote the invoice number KRD-2026-0006 with your payment.) Tj ET
+BT 0.070 0.070 0.070 rg /F1 7.00 Tf 40.00 48.50 Td (3. Amounts are in EUR. VAT is calculated per line and rounded to the cent.) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000000462 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+5460
+%%EOF
