@@ -27,7 +27,7 @@ Cafés, tradespeople and freelancers rarely fail for lack of customers. They fai
 3. **Warns you before you go negative.** The forecast combines the bank balance, upcoming bills, and each unpaid invoice on the day *that client* usually pays: "In 12 days you'll be €800 negative."
 4. **Lets you act early.** When a gap is coming, the owner sees who owes what and can remind any client at once.
 
-Planned after the first brief, not built yet: Gmail reminders with editable templates and an optional Claude draft, and a spending forecast by category against a monthly budget (alert above 80%). The cash-gap forecast stays the headline.
+Planned after the first brief, not built yet: Google Sheets sync and export (only the CSV export exists so far), Gmail reminders with editable templates and an optional Claude draft, and a spending forecast by category against a monthly budget (alert above 80%). The cash-gap forecast stays the headline.
 
 **Out of scope:** physical cash in the till (the bank can't see it) and a WhatsApp channel (email only for the MVP).
 **Nice to have, if time allows:** Greek / English / Russian translation for expats, a client reliability score, and a "what if" chat ("Can I afford to hire someone?").
@@ -41,19 +41,22 @@ Planned after the first brief, not built yet: Gmail reminders with editable temp
 
 ## The 2-minute demo
 
-1. The owner types **"Invoice Kostas €120"**. The invoice arrives on a second phone in the room, and Kostas can pay it there.
-2. **Skip time** by 3 days. A deposit lands, and Kerdos sends Andreas a firm reminder automatically.
-3. Kostas opens the link on the second phone and pays. The invoice turns **Paid** and its reminders stop.
+There is no live demo on stage: the pitch plays a screen recording of the app (about 1:10), with three screenshots as a backup. The recording shows:
+
+1. The owner types **"Invoice Kostas €120"** in Chat. The invoice email goes out at once with its payment link.
+2. On the Debtors or Invoices page, **Remind now** on Andreas's overdue invoice sends a polite reminder at once. Automatic reminders follow the rules shown on the Reminders page.
+3. The **Reminders** page shows every email Kerdos sent, and **Debtors** shows who owes what.
 
 The commands for each step are under [Run the demo](#run-the-demo).
 
-**Before going on stage:**
+**Before recording the video:**
 
 - Set `KERDOS_BANK=mock`, so the demo never waits on the bank sandbox.
 - Email is real when the `SMTP_*` settings are filled in (Gmail). Check every sample client's address first, or leave `SMTP_*` empty so emails are only logged.
-- Point Kostas at the second phone: `UPDATE counterparties SET email = '<demo phone email>' WHERE name LIKE 'Kostas%';`
-- Reset the story before each rehearsal: `POST /api/demo/reset`.
-- Rehearse twice and record a backup video of the demo.
+- To show the email arriving, point Kostas at an inbox you can film: `UPDATE counterparties SET email = '<your test inbox>' WHERE name LIKE 'Kostas%';`
+- Reset the story before each rehearsal: `curl -X POST localhost:8080/api/demo/reset` (there is no button for it in the app).
+- Don't show the Forecast page in the video: it still has the old "Get €800 now" financing button.
+- Keep the video file on the laptop as well as in the deck, and take three screenshots (Chat, Remind now on Debtors, Reminders) for the backup slide.
 
 ## How it fits together
 
@@ -108,11 +111,15 @@ npm run dev
 
 No keys are needed: the bank, Jinius, email and chat parsing all have working mocks. Add `ANTHROPIC_API_KEY`, the `SMTP_*` settings or `KERDOS_BANK=boc` with the `BOC_*` settings to switch the real ones on.
 
+**Database created on 27 or 28 Nov?** Run the `migrate up` command from step 1 again: it adds sign-in (`000002_accounts`) and keeps your data.
+
+**Sign-in.** By default (`KERDOS_AUTH=dev`) there is no sign-in: everyone acts as the owner, which keeps the curl commands above simple. Set `KERDOS_AUTH=accounts` in `.env` and restart the backend to require accounts. The first person to open the app creates the owner account; the owner invites the others from the Team page. Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for "Continue with Google". With accounts on, the curl commands need a session: sign in with `POST /api/auth/login` and send the `kerdos_session` cookie back.
+
 On Windows PowerShell, several of these commands need small changes: see [Windows (PowerShell)](#windows-powershell) below.
 
 ### Run the demo
 
-In the app's Chat, send "Invoice Kostas €120". Then skip 3 days with `curl -X POST localhost:8080/api/demo/skip -d '{"days":3}'` (Andreas gets a firm reminder), then pay Kostas's invoice from its link ("Pay now"). `curl -X POST localhost:8080/api/demo/reset` starts the story again. Every step as an API call: [`backend/README.md`](backend/README.md#the-demo-through-the-api).
+In the app's Chat, send "Invoice Kostas €120". Then press Remind now on Andreas's overdue invoice (Debtors or Invoices page) and open the Reminders page. The app has no Skip time button and no pay page: to move time forward, use `curl -X POST localhost:8080/api/demo/skip -d '{"days":3}'`. `curl -X POST localhost:8080/api/demo/reset` starts the story again. Every step as an API call: [`backend/README.md`](backend/README.md#the-demo-through-the-api).
 
 ## Windows (PowerShell)
 
@@ -197,9 +204,7 @@ Every integration has a mock behind the same interface. If an API blocks progres
 | Database schema, demo data, rules | Done; checked by `db/tests/demo_story.sql` |
 | Backend API (chat, invoices, reminders, forecast, financing, pay page, demo controls) | Prototype; checked by an end-to-end test through the API |
 | Next.js frontend (`web/`): overview, chat, invoices in both directions with CSV export, debtors, forecast and financing, reminders | Built on the backend API |
-| Export to Google Sheets | Backend built (`POST /api/exports/sheets`, owner only; setup in [backend/README.md](backend/README.md#export-to-google-sheets)). Buttons on the Account page (owner only) |
-| Import from Google Sheets: clients and suppliers, payments, cash flows | Backend built (template, preview, apply; [backend/README.md](backend/README.md#import-from-google-sheets)). Buttons on the Account page (owner only) |
-| XLSX export | Not built yet. The web app's Invoices page exports CSV |
+| Google Sheets sync, XLSX export | Not built yet. The web app's Invoices page exports CSV |
 | Accounts: email and password or Google sign-in, an owner and invited members, account and team pages | Built; on with `KERDOS_AUTH=accounts` (the default, `dev`, has no sign-in) |
 | Budgets, editing reminder rules and templates, Claude-drafted reminders | Not built yet |
 | The client's pay page, a bank connection page and a Retry button for failed emails in the web app | Not built yet; the backend endpoints are ready (see [`web/README.md`](web/README.md)) |
@@ -210,15 +215,15 @@ Invoice financing ("Get €800 now") is still in the code and the API from the f
 
 ### Open before the demo
 
-- **No pay page in the web app.** The client's page `/pay/{token}` doesn't exist in `web/` yet (the backend's `GET /api/pay/{token}` is ready). Pay links point to `KERDOS_PUBLIC_URL`, which is `localhost` by default, so a second phone can't open them until the app is reachable on the network.
+- **No pay page in the web app.** The client's page `/pay/{token}` doesn't exist in `web/` yet (the backend's `GET /api/pay/{token}` is ready). Pay links point to `KERDOS_PUBLIC_URL`, which is `localhost` by default, so nobody else can open them until the app is reachable on the network. The recorded demo doesn't need it.
 - **Reminders don't stop.** The sample policy leaves `max_reminders` empty, so after the third reminder Kerdos keeps sending the "final" tone. The plan is a maximum of 3.
-- **The whole demo hasn't been run end to end** on the laptop yet.
+- **The demo video isn't recorded yet.**
 - **Real services:** BoC consent (OTP step) and Jinius access, see [Integrations](#integrations).
-- **Google Sheets, decided 28 Nov:** each owner connects their own Google Drive (scope `drive.file`, asked the first time they export) and gets one spreadsheet for their accountant, rewritten on every export. Not a service account, and not in the live demo. To try it: enable the Sheets and Drive APIs, add the scope and set `KERDOS_TOKEN_KEY` ([backend/README.md](backend/README.md#export-to-google-sheets)).
+- **Google Sheets, not decided:** the proposal for the demo is a service account that writes to one shared spreadsheet. Giving each user their own sheet needs Google sign-in first.
 
 ### Sunday
 
-The deck and the 4-minute script follow [docs/pitch.md](docs/pitch.md): rehearse twice, record a backup demo video, check that the public repo is up to date.
+The deck and the 4-minute script follow [docs/pitch.md](docs/pitch.md): record the demo video and the backup screenshots, rehearse twice with the video, check that the public repo is up to date.
 
 **Principles:** 3 working features beat 6 broken ones. Keep the stack simple and easy to deploy.
 
