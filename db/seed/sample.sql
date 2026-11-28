@@ -9,7 +9,7 @@
 --   Andreas (pays ~30 days late) owes €380, due day −5 (overdue), expected day 25.
 --   → "In 12 days you'll be €800 negative." See db/tests/demo_story.sql for the full walk-through.
 
--- The sample payments are the one thing allowed to have basis 'demo_seed' (see migration 4).
+-- The sample payments are the one thing allowed to have basis 'demo_seed' (see migration 6).
 -- SET LOCAL lasts only for this transaction.
 SET LOCAL kerdos.demo_seed = 'on';
 

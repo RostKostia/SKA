@@ -10,7 +10,7 @@
 \set QUIET on
 \o /dev/null
 BEGIN;
--- The story simulates payments the way the seed does (see migration 4): 'demo_seed' is allowed only here.
+-- The story simulates payments the way the seed does (see migration 6): 'demo_seed' is allowed only here.
 SET LOCAL kerdos.demo_seed = 'on';
 
 CREATE FUNCTION pg_temp.check(p_ok boolean, p_what text) RETURNS void

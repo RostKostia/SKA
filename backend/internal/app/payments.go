@@ -24,7 +24,7 @@ import (
 //  3. applyJiniusPaid: Jinius itself reported the invoice as Paid on a sync.
 //
 // Kerdos never calls Jinius's issuer-only setAsPaid endpoints, and a bank statement line is only ever
-// a suggestion (payment_suggestions). The database backs this up (migration 4: payments.basis, its
+// a suggestion (payment_suggestions). The database backs this up (migration 6: payments.basis, its
 // evidence constraints and guard triggers), and TestOnlyConfirmedFlowsRecordPayments checks the
 // source.
 const (
