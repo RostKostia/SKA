@@ -49,6 +49,7 @@ type Account struct {
 	GoogleEmail  string     `json:"google_email,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	LastLoginAt  *time.Time `json:"last_login_at"`
+	Theme        string     `json:"theme"` // light, dark or system
 }
 
 func (acc Account) User() User {
@@ -56,12 +57,25 @@ func (acc Account) User() User {
 }
 
 const accountSelect = `SELECT id::text, email, name, role, password_hash IS NOT NULL, google_sub IS NOT NULL,
-	coalesce(google_email, ''), created_at, last_login_at FROM users `
+	coalesce(google_email, ''), created_at, last_login_at, theme FROM users `
 
 func scanAccount(s scanner) (Account, error) {
 	var acc Account
-	err := s.Scan(&acc.ID, &acc.Email, &acc.Name, &acc.Role, &acc.HasPassword, &acc.GoogleLinked, &acc.GoogleEmail, &acc.CreatedAt, &acc.LastLoginAt)
+	err := s.Scan(&acc.ID, &acc.Email, &acc.Name, &acc.Role, &acc.HasPassword, &acc.GoogleLinked, &acc.GoogleEmail, &acc.CreatedAt, &acc.LastLoginAt, &acc.Theme)
 	return acc, err
+}
+
+var themes = map[string]bool{"light": true, "dark": true, "system": true}
+
+// SetTheme saves the user's light, dark or system theme choice.
+func (a *App) SetTheme(ctx context.Context, u User, theme string) (Account, error) {
+	if !themes[theme] {
+		return Account{}, badRequest("bad_theme", "theme must be light, dark or system")
+	}
+	if _, err := a.DB.ExecContext(ctx, `UPDATE users SET theme = $2 WHERE id = $1`, u.ID, theme); err != nil {
+		return Account{}, err
+	}
+	return a.Account(ctx, u.ID)
 }
 
 // Account loads an active user.

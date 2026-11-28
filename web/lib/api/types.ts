@@ -22,6 +22,7 @@ export type Account = User & {
   google_email?: string;
   created_at: string;
   last_login_at: string | null;
+  theme: "light" | "dark" | "system";
 };
 
 // GET /api/auth/status. mode "dev": every request is the owner, there is no sign-in.

@@ -6,11 +6,13 @@ import { signOut } from "@/app/(app)/actions";
 import { getApi } from "@/lib/api";
 import { initials, roleLabel } from "@/lib/account";
 import { formatDate } from "@/lib/format";
+import { parseTheme } from "@/lib/theme";
 import { ACCOUNT_HREF, SIGN_IN_HREF } from "@/lib/nav";
 import { apiErrorView } from "./ErrorPanel";
 import { FlashBanner } from "./FlashBanner";
 import { MobileNav } from "./MobileNav";
 import { NavLinks } from "./NavLinks";
+import { ThemeToggle } from "./ThemeToggle";
 import { Button } from "./ui/Button";
 
 function Brand() {
@@ -38,6 +40,7 @@ export async function Shell({ children }: { children: ReactNode }) {
   const user = status.user;
   if (!user) redirect(SIGN_IN_HREF);
   const owner = user.role === "admin";
+  const theme = parseTheme(user.theme);
   // With KERDOS_AUTH=dev there is no sign-in, so there is nothing to sign out of.
   const canSignOut = status.mode === "accounts";
 
@@ -48,6 +51,7 @@ export async function Shell({ children }: { children: ReactNode }) {
         <nav aria-label="Main" className="flex-1">
           <NavLinks owner={owner} />
         </nav>
+        <ThemeToggle serverTheme={theme} className="w-fit" />
         <div className="grid gap-1">
           <Link
             href={ACCOUNT_HREF}
@@ -76,7 +80,7 @@ export async function Shell({ children }: { children: ReactNode }) {
       </aside>
       <div className="flex min-w-0 flex-col">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-background/85 px-4 py-3 backdrop-blur md:px-8">
-          <MobileNav owner={owner} />
+          <MobileNav owner={owner} theme={theme} />
           <strong className="truncate">{dashboard.company}</strong>
           <span className="ml-auto shrink-0 text-sm text-muted">{formatDate(dashboard.today)}</span>
           <Link

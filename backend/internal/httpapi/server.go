@@ -56,6 +56,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/auth/logout-everywhere", s.logOutEverywhere)
 	route("GET /api/me", s.me)
 	route("PATCH /api/me", s.updateMe)
+	route("PUT /api/me/theme", s.setTheme)
 	route("POST /api/me/password", s.changePassword)
 	route("POST /api/me/google/link", s.linkGoogle)
 	route("DELETE /api/me/google", s.unlinkGoogle)

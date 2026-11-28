@@ -92,6 +92,17 @@ export async function signOutEverywhere() {
   redirect(flash("/login", { notice: "You're signed out on every device." }));
 }
 
+// Saves the signed-in user's theme. The browser keeps its own copy, so a failure here only means
+// the choice does not follow them to another browser.
+export async function saveTheme(theme: string): Promise<void> {
+  if (theme !== "light" && theme !== "dark" && theme !== "system") return;
+  try {
+    await getApi().setTheme(theme);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+  }
+}
+
 // ---------------------------------------------------------------- the account page
 
 export async function updateProfile(data: FormData) {

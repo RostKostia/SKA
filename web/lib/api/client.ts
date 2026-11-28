@@ -30,6 +30,7 @@ export interface ApiClient {
   // The account page.
   getMe(): Promise<Account>;
   updateMe(input: { name?: string; email?: string; current_password?: string }): Promise<Account>;
+  setTheme(theme: "light" | "dark" | "system"): Promise<Account>;
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
   linkGoogle(returnTo: string): Promise<string>;
   unlinkGoogle(): Promise<Account>;

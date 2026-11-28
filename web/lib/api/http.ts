@@ -31,7 +31,7 @@ export function createHttpApi(opts: Options): ApiClient {
   const doFetch = opts.fetch ?? fetch;
 
   async function call<T>(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
     path: string,
     init: { query?: Query; body?: unknown } = {},
   ): Promise<T> {
@@ -74,6 +74,7 @@ export function createHttpApi(opts: Options): ApiClient {
 
     getMe: () => call<Account>("GET", "/me"),
     updateMe: (input) => call<Account>("PATCH", "/me", { body: input }),
+    setTheme: (theme) => call<Account>("PUT", "/me/theme", { body: { theme } }),
     changePassword: (currentPassword, newPassword) =>
       call<void>("POST", "/me/password", { body: { current_password: currentPassword, new_password: newPassword } }),
     linkGoogle: async (returnTo) => (await call<{ url: string }>("POST", "/me/google/link", { body: { return_to: returnTo } })).url,

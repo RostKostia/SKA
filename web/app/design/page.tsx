@@ -13,17 +13,17 @@ import { OverlayDemo, StatusDemo } from "./Demos";
 export const metadata: Metadata = { title: "Design kit · Kerdos" };
 
 const SWATCHES = [
-  ["--background", "Background", "#0b1220"],
-  ["--surface", "Surface", "#111a2e"],
-  ["--surface-raised", "Raised", "#18233b"],
-  ["--border", "Border", "#25324d"],
-  ["--foreground", "Foreground", "#e6ecf7"],
-  ["--muted", "Muted", "#93a4c3"],
-  ["--accent", "Accent", "#2dd4bf"],
-  ["--success", "Success", "#4ade80"],
-  ["--warning", "Warning", "#fbbf24"],
-  ["--danger", "Danger", "#f87171"],
-  ["--info", "Info", "#60a5fa"],
+  ["--background", "Background"],
+  ["--surface", "Surface"],
+  ["--surface-raised", "Raised"],
+  ["--border", "Border"],
+  ["--foreground", "Foreground"],
+  ["--muted", "Muted"],
+  ["--accent", "Accent"],
+  ["--success", "Success"],
+  ["--warning", "Warning"],
+  ["--danger", "Danger"],
+  ["--info", "Info"],
 ] as const;
 
 const TONES: Tone[] = ["neutral", "success", "warning", "danger", "info"];
@@ -65,7 +65,7 @@ export default function DesignKit() {
       <header className="reveal grid gap-2">
         <h1 className="text-3xl font-semibold tracking-tight">Kerdos design kit</h1>
         <p className="max-w-prose text-muted">
-          A dark navy control room: hairline borders, one bright accent, tabular numerals. Motion only answers
+          Light and dark themes: hairline borders, one accent, tabular numerals. Motion only answers
           something you did.
         </p>
       </header>
@@ -75,11 +75,11 @@ export default function DesignKit() {
           <CardTitle id="palette">Palette</CardTitle>
         </CardHeader>
         <ul className="grid list-none grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3 p-0">
-          {SWATCHES.map(([token, name, hex]) => (
+          {SWATCHES.map(([token, name]) => (
             <li key={token} className="grid gap-1 text-sm">
               <div className="h-14 rounded-md border border-border" style={{ background: `var(${token})` }} />
               <span className="font-medium">{name}</span>
-              <span className="text-muted">{hex}</span>
+              <span className="text-muted">{token}</span>
             </li>
           ))}
         </ul>
