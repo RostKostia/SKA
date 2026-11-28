@@ -76,6 +76,29 @@ export type Invoice = {
   paid_at: string | null;
 };
 
+// A client's "I paid", waiting for the issuer to accept or decline it. The invoice stays unpaid until then.
+export type PaymentDeclaration = {
+  id: string;
+  invoice_id: string;
+  invoice_number: string;
+  client: string;
+  amount_cents: number;
+  declared_on: string;
+  note?: string;
+  status: "pending" | "accepted" | "declined";
+  created_at: string;
+};
+
+// A credit on the bank statement that looks like an invoice's payment. A hint only: it never pays the invoice.
+export type PaymentSuggestion = {
+  id: string;
+  invoice_id: string;
+  invoice_number: string;
+  client: string;
+  amount_cents: number;
+  booked_on: string;
+};
+
 export type Debtor = {
   counterparty_id: string;
   name: string;
@@ -145,7 +168,7 @@ export type Offer = {
 
 // What the UI draws under a chat message. Other fields depend on the type.
 export type ChatCard = {
-  type: "invoice" | "reminder" | "warning" | "offer" | "financed" | "paid" | "need_details" | "suggestions" | "debtors" | "ok";
+  type: "invoice" | "reminder" | "warning" | "offer" | "financed" | "paid" | "need_details" | "suggestions" | "debtors" | "ok" | "payment_declared";
   offer_id?: string;
   amount_cents?: number;
   fee_cents?: number;

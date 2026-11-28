@@ -316,6 +316,12 @@ func (a *App) Run(ctx context.Context, every time.Duration) {
 		if _, err := a.QueueDueReminders(ctx); err != nil && ctx.Err() == nil {
 			a.Log.Error("queue reminders", "err", err)
 		}
+		if _, err := a.SettlePendingPayments(ctx); err != nil && ctx.Err() == nil {
+			a.Log.Error("settle pending payments", "err", err)
+		}
+		if _, err := a.SyncJiniusInvoices(ctx); err != nil && ctx.Err() == nil {
+			a.Log.Error("sync Jinius invoices", "err", err)
+		}
 		if _, err := a.SendQueued(ctx); err != nil && ctx.Err() == nil {
 			a.Log.Error("send emails", "err", err)
 		}

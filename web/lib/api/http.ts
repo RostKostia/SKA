@@ -10,6 +10,8 @@ import type {
   Invoice,
   Message,
   Offer,
+  PaymentDeclaration,
+  PaymentSuggestion,
   Invite,
   InviteInfo,
   ReminderPolicy,
@@ -95,6 +97,9 @@ export function createHttpApi(opts: Options): ApiClient {
       (await call<{ invoices: Invoice[] }>("GET", "/invoices", { query: filter })).invoices,
     remindInvoice: (id) => call<Message>("POST", `/invoices/${enc(id)}/remind`),
     cancelInvoice: (id) => call<Invoice>("POST", `/invoices/${enc(id)}/cancel`),
+    listPaymentDeclarations: async () => (await call<{ declarations: PaymentDeclaration[] }>("GET", "/payment-declarations")).declarations,
+    decidePaymentDeclaration: (id, decision) => call<PaymentDeclaration>("POST", `/payment-declarations/${enc(id)}/${decision}`),
+    listPaymentSuggestions: async () => (await call<{ suggestions: PaymentSuggestion[] }>("GET", "/payment-suggestions")).suggestions,
     listDebtors: async () => (await call<{ debtors: Debtor[] }>("GET", "/debtors")).debtors,
 
     getForecast: (horizonDays) => call<Forecast>("GET", "/forecast", { query: { horizon: horizonDays } }),

@@ -25,7 +25,7 @@ type App struct {
 	DB        *sql.DB
 	Log       *slog.Logger
 	Parser    ai.Parser
-	Deliverer jinius.Deliverer
+	Deliverer jinius.Client
 	Mailer    mail.Mailer
 	BoC       *boc.Client    // nil when KERDOS_BANK=mock
 	Google    *google.Client // nil when GOOGLE_CLIENT_ID is unset: no "Continue with Google"

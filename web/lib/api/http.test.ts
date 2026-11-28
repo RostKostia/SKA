@@ -118,4 +118,26 @@ describe("createHttpApi (accounts)", () => {
     const { fetchImpl } = fakeFetch(() => json({ error: { code: "signed_out", message: "Sign in to continue." } }, 401));
     await expect(api(fetchImpl).getTeam()).rejects.toMatchObject({ status: 401, code: "signed_out" });
   });
+
+  it("lists the payments declared by clients that wait for an answer", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ declarations: [{ id: "d1", invoice_id: "inv_1" }] }));
+    expect(await api(fetchImpl).listPaymentDeclarations()).toEqual([{ id: "d1", invoice_id: "inv_1" }]);
+    expect(calls[0]).toMatchObject({ url: "http://go:8080/api/payment-declarations", method: "GET" });
+  });
+
+  it("answers a declared payment with accept or decline, never with a direct paid", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ id: "d1", status: "accepted" }));
+    await api(fetchImpl).decidePaymentDeclaration("d1", "accept");
+    await api(fetchImpl).decidePaymentDeclaration("d1", "decline");
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "POST http://go:8080/api/payment-declarations/d1/accept",
+      "POST http://go:8080/api/payment-declarations/d1/decline",
+    ]);
+  });
+
+  it("lists bank statement lines that may match an invoice", async () => {
+    const { calls, fetchImpl } = fakeFetch(() => json({ suggestions: [{ id: "s1" }] }));
+    expect(await api(fetchImpl).listPaymentSuggestions()).toEqual([{ id: "s1" }]);
+    expect(calls[0].url).toBe("http://go:8080/api/payment-suggestions");
+  });
 });

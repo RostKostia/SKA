@@ -90,8 +90,24 @@ All bodies are JSON. Money is in integer cents (`*_cents`) and dates are `YYYY-M
 | `POST /api/messages/{id}/retry` | Send a failed email again, at once (after fixing the SMTP settings, say). Only `failed` emails |
 | `GET /api/reminders/settings` | The reminder policy and the email templates |
 | `POST /api/demo/skip {days}` · `POST /api/demo/reset` | The demo's "Skip time", and a reset to the sample story. Reset keeps accounts; with `KERDOS_AUTH=accounts` only the owner may reset |
-| `GET /api/pay/{token}` · `POST /api/pay/{token}` | **Public.** The client's invoice page and "Pay now" (simulated pay by bank) |
+| `GET /api/pay/{token}` · `POST /api/pay/{token}` | **Public.** The client's invoice page and "Pay now": a payment through Jinius OneBank, which counts only once Jinius reports it completed (mock until the real client exists) |
+| `POST /api/pay/{token}/declare` | **Public.** "I already paid" (Jinius `markAsPaid`): records the claim for the issuer; the invoice stays unpaid |
+| `GET /api/payment-declarations` | The declared payments waiting for the issuer |
+| `POST /api/payment-declarations/{id}/accept` · `.../decline` | The issuer's answer (`acceptPayment` / `declinePayment`). Only accepting pays the invoice |
+| `GET /api/payment-suggestions` | Bank statement lines that look like an open invoice's payment: hints only |
 | `POST /api/bank/connect` → `{authorize_url}` · `GET /api/bank/callback` · `POST /api/bank/sync` | BoC consent and sync, with `KERDOS_BANK=boc` |
+
+## Getting paid: only confirmed payments
+
+Kerdos never records money as received, or an invoice as paid, on the user's say-so alone. An invoice becomes Paid only when the other side confirmed it, in one of three ways:
+
+1. **Jinius OneBank.** The payer pays (`POST /v3/invoices/{id}/payments`) and Jinius reports the payment completed (`GET /v3/payments/{id}`). A pending payment is checked again by the worker; a rejected one changes nothing.
+2. **Declared and accepted.** The payer declares a manual payment (`markAsPaid`) and the issuer accepts it (`acceptPayment`). If the issuer declines (`declinePayment`) the invoice stays unpaid.
+3. **Jinius says Paid.** The worker's sync of open invoices (`GET /v3/invoices/{id}`) books the payment when Jinius reports the invoice Paid (and cancels it when Jinius reports it Voided).
+
+Kerdos never calls Jinius's issuer-only `setAsPaid` endpoints. A bank statement line only ever becomes a *suggestion* (`payment_suggestions`, shown as "Bank match" on the invoices page); it never becomes a payment.
+
+The rule is enforced in three places: one Go function (`recordPayment`) inserts payments and only the three flows call it (`TestOnlyConfirmedFlowsRecordPayments` reads the source to prove it); every payment row carries its `basis` and its evidence; and database triggers refuse a payment without a basis, a hand-made `paid` status, and any change to a recorded payment. The old manual methods `cash` and `other` are gone. The sample data is the one exception: it is marked `demo_seed`, which only the seed loader may use.
 
 ## Emails
 
@@ -158,6 +174,8 @@ The end-to-end test resets the database it is given, so point it at a separate o
 docker compose -f db/compose.yaml --env-file db/.env exec -T db createdb -U kerdos kerdos_test
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000001_init.up.sql
 docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000002_accounts.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000003_theme.up.sql
+docker compose -f db/compose.yaml --env-file db/.env exec -T db psql -U kerdos -d kerdos_test -v ON_ERROR_STOP=1 < db/migrations/000004_confirmed_payments.up.sql
 KERDOS_TEST_DATABASE_URL="postgres://kerdos:<password>@127.0.0.1:5432/kerdos_test?sslmode=disable" go test ./internal/httpapi/
 ```
 
@@ -168,7 +186,7 @@ The BoC client is tested against a fake server that replays the sample responses
 ## Real, simulated, not built yet
 
 - **Real:** the database rules; accounts with email and password or Google sign-in; chat parsing (rules, or Claude with a key); email over SMTP, with each email's real outcome reported; BoC consent, balance and statement sync, with incoming payments matched by invoice number (not yet run against the live sandbox).
-- **Simulated:** Jinius delivery (the payment link is Kerdos's own pay page); "Pay now" (no signed BoC payment initiation yet); financing offers and payout; the bank movements during "Skip time" in mock mode.
+- **Simulated:** Jinius delivery (the payment link is Kerdos's own pay page); Jinius's payments, payment statuses and invoice statuses (a mock stands in; the real client's field mapping is a TODO); "Pay now" (no signed BoC payment initiation yet); financing offers and payout; the bank movements during "Skip time" in mock mode.
 - **Not built yet:**
   - The Gmail API (SMTP works with Gmail meanwhile), and roles beyond owner and member
   - Google Sheets sync and XLSX export (the web app builds its CSV export from `GET /api/invoices`)

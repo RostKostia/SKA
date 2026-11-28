@@ -9,6 +9,8 @@ import type {
   Invoice,
   Message,
   Offer,
+  PaymentDeclaration,
+  PaymentSuggestion,
   Invite,
   InviteInfo,
   ReminderPolicy,
@@ -50,6 +52,9 @@ export interface ApiClient {
   listInvoices(filter?: { direction?: Direction; status?: string }): Promise<Invoice[]>;
   remindInvoice(id: string): Promise<Message>;
   cancelInvoice(id: string): Promise<Invoice>;
+  listPaymentDeclarations(): Promise<PaymentDeclaration[]>;
+  decidePaymentDeclaration(id: string, decision: "accept" | "decline"): Promise<PaymentDeclaration>;
+  listPaymentSuggestions(): Promise<PaymentSuggestion[]>;
   listDebtors(): Promise<Debtor[]>;
 
   getForecast(horizonDays?: number): Promise<Forecast>;

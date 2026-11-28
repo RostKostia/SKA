@@ -73,6 +73,10 @@ func (s *Server) Handler() http.Handler {
 	route("GET /api/invoices/{id}", s.getInvoice)
 	route("POST /api/invoices/{id}/remind", s.remindInvoice)
 	route("POST /api/invoices/{id}/cancel", s.cancelInvoice)
+	route("GET /api/payment-declarations", s.listPaymentDeclarations)
+	route("POST /api/payment-declarations/{id}/accept", s.decidePaymentDeclaration(true))
+	route("POST /api/payment-declarations/{id}/decline", s.decidePaymentDeclaration(false))
+	route("GET /api/payment-suggestions", s.listPaymentSuggestions)
 	route("GET /api/counterparties", s.listCounterparties)
 	route("POST /api/counterparties", s.createCounterparty)
 	route("GET /api/debtors", s.debtors)
@@ -98,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	// Public: the client's pay page and the browser coming back from 1Bank.
 	mux.HandleFunc("GET /api/pay/{token}", s.public(s.getPay))
 	mux.HandleFunc("POST /api/pay/{token}", s.public(s.postPay))
+	mux.HandleFunc("POST /api/pay/{token}/declare", s.public(s.postDeclare))
 	mux.HandleFunc("GET /api/bank/callback", s.bankCallback)
 
 	if s.MockupDir != "" {

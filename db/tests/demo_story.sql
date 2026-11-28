@@ -10,6 +10,8 @@
 \set QUIET on
 \o /dev/null
 BEGIN;
+-- The story simulates payments the way the seed does (see migration 4): 'demo_seed' is allowed only here.
+SET LOCAL kerdos.demo_seed = 'on';
 
 CREATE FUNCTION pg_temp.check(p_ok boolean, p_what text) RETURNS void
 LANGUAGE plpgsql AS $$
@@ -48,7 +50,7 @@ BEGIN
     -- Bills due today are paid.
     FOR r IN SELECT * FROM invoice_overview
              WHERE direction = 'payable' AND status = 'sent' AND due_date = kerdos_today() LOOP
-        INSERT INTO payments (invoice_id, amount_cents, method, provider) VALUES (r.id, r.outstanding_cents, 'bank_transfer', 'mock');
+        INSERT INTO payments (invoice_id, amount_cents, method, provider, basis) VALUES (r.id, r.outstanding_cents, 'bank_transfer', 'mock', 'demo_seed');
         v_bal := v_bal - r.outstanding_cents;
     END LOOP;
 
@@ -189,8 +191,8 @@ UPDATE company SET clock_offset_days = clock_offset_days - 30;
 -- ---------------------------------------------------------------- The client pays (pay by bank)
 WITH k AS (SELECT id, number, amount_cents FROM invoices WHERE source = 'chat'),
 pay AS (
-    INSERT INTO payments (invoice_id, amount_cents, method, provider, external_id)
-    SELECT id, amount_cents, 'pay_by_bank', 'boc', '12345678' FROM k RETURNING id
+    INSERT INTO payments (invoice_id, amount_cents, method, provider, external_id, basis)
+    SELECT id, amount_cents, 'pay_by_bank', 'boc', '12345678', 'demo_seed' FROM k RETURNING id
 )
 INSERT INTO payment_initiations (invoice_id, provider, payment_id, creditor_iban, amount_cents, payment_details,
                                  status, ref_number, executed_at, resulting_payment_id)
@@ -241,7 +243,7 @@ END $$;
 DO $$ BEGIN
     BEGIN
         UPDATE invoices SET status = 'cancelled' WHERE description = 'Menu and logo design';
-        INSERT INTO payments (invoice_id, amount_cents, method) SELECT id, 100, 'cash' FROM invoices WHERE description = 'Menu and logo design';
+        INSERT INTO payments (invoice_id, amount_cents, method, basis) SELECT id, 100, 'bank_transfer', 'demo_seed' FROM invoices WHERE description = 'Menu and logo design';
         RAISE EXCEPTION 'a payment on a cancelled invoice was accepted';
     EXCEPTION WHEN check_violation THEN
         RAISE NOTICE 'ok  a cancelled invoice cannot be paid';

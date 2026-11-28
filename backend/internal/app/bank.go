@@ -123,14 +123,14 @@ func (a *App) BankCallback(ctx context.Context, code string) error {
 type SyncResult struct {
 	Accounts        int    `json:"accounts"`
 	NewTransactions int    `json:"new_transactions"`
-	MatchedPayments int    `json:"matched_payments"`
+	SuggestedPayments int  `json:"suggested_payments"`
 	Note            string `json:"note,omitempty"`
 }
 
 var invoiceNumberRe = regexp.MustCompile(`[A-Z]{2,}-\d{4}-\d{4}`)
 
 // BankSync fetches the balance and the last 90 days of transactions of every connected BoC
-// account. A credit whose description holds an open invoice's number becomes its payment.
+// account. A credit whose description holds an open invoice's number becomes a payment suggestion: never a payment.
 func (a *App) BankSync(ctx context.Context) (SyncResult, error) {
 	if a.BoC == nil {
 		return SyncResult{Note: "KERDOS_BANK is mock: nothing to fetch"}, nil
@@ -191,10 +191,10 @@ func (a *App) BankSync(ctx context.Context) (SyncResult, error) {
 			}
 			res.NewTransactions++
 			if t.DCInd == "credit" {
-				if ok, err := a.matchPayment(ctx, newID, t); err != nil {
+				if ok, err := a.suggestPayment(ctx, newID, t); err != nil {
 					return res, err
 				} else if ok {
-					res.MatchedPayments++
+					res.SuggestedPayments++
 				}
 			}
 		}
@@ -205,25 +205,4 @@ func (a *App) BankSync(ctx context.Context) (SyncResult, error) {
 	}
 	a.Kick()
 	return res, nil
-}
-
-func (a *App) matchPayment(ctx context.Context, txID string, t boc.Transaction) (bool, error) {
-	number := invoiceNumberRe.FindString(t.Description)
-	if number == "" {
-		return false, nil
-	}
-	var invID string
-	var outstanding int64
-	err := a.DB.QueryRowContext(ctx, `SELECT id::text, outstanding_cents FROM invoice_overview
-		WHERE number = $1 AND direction = 'receivable' AND status = 'sent' AND outstanding_cents > 0`, number).Scan(&invID, &outstanding)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	amount := min(t.AmountCents, outstanding)
-	_, err = a.DB.ExecContext(ctx, `INSERT INTO payments (invoice_id, amount_cents, received_on, method, bank_transaction_id, provider, external_id)
-		VALUES ($1, $2, $3::date, 'bank_transfer', $4, 'boc', $5)`, invID, amount, t.PostingDate.Format("2006-01-02"), txID, t.ID)
-	return err == nil, err
 }

@@ -54,6 +54,22 @@ export async function cancelInvoice(data: FormData) {
   });
 }
 
+// The issuer's answer to a payment a client says they made. Accepting is the only way a declared
+// payment pays an invoice; declining leaves it unpaid.
+export async function acceptPayment(data: FormData) {
+  await run(data, async () => {
+    const declaration = await getApi().decidePaymentDeclaration(text(data, "id"), "accept");
+    return `Confirmed the payment for ${declaration.invoice_number}. The invoice is paid.`;
+  });
+}
+
+export async function declinePayment(data: FormData) {
+  await run(data, async () => {
+    const declaration = await getApi().decidePaymentDeclaration(text(data, "id"), "decline");
+    return `Declined the payment for ${declaration.invoice_number}. The invoice stays unpaid.`;
+  });
+}
+
 // Shows the offer (with its fee) before the owner accepts it.
 export async function requestOffer(data: FormData) {
   await run(data, async () => {

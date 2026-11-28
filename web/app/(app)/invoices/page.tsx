@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { cancelInvoice, remindInvoice } from "@/app/(app)/actions";
+import { acceptPayment, cancelInvoice, declinePayment, remindInvoice } from "@/app/(app)/actions";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
-import { StatusBadge } from "@/components/ui/Badge";
+import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/Table";
 import { getApi } from "@/lib/api";
-import type { Direction, DisplayStatus, Invoice } from "@/lib/api/types";
+import type { Direction, DisplayStatus, Invoice, PaymentDeclaration, PaymentSuggestion } from "@/lib/api/types";
 import { formatDate, formatMoney } from "@/lib/format";
 import { fold } from "@/lib/search";
 import { statusMeta } from "@/lib/status";
@@ -55,12 +55,23 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
   const desc = one(params.order) === "desc";
   const needle = fold(one(params.q).trim());
 
-  let invoices;
+  let invoices: Invoice[];
+  let declarations: PaymentDeclaration[] = [];
+  let suggestions: PaymentSuggestion[] = [];
   try {
-    invoices = await getApi().listInvoices({ direction, status });
+    const api = getApi();
+    const receivable = direction === "receivable";
+    [invoices, declarations, suggestions] = await Promise.all([
+      api.listInvoices({ direction, status }),
+      receivable ? api.listPaymentDeclarations() : Promise.resolve([]),
+      receivable ? api.listPaymentSuggestions() : Promise.resolve([]),
+    ]);
   } catch (error) {
     return apiErrorView(error);
   }
+  // A declaration is a client's word; a bank match is a hint. Neither pays the invoice.
+  const declared = new Map(declarations.map((d) => [d.invoice_id, d]));
+  const bankMatch = new Set(suggestions.map((s) => s.invoice_id));
   const key = SORTS[sort].key;
   const shown = invoices
     .filter((i) => !needle || fold(`${i.counterparty_name} ${i.number} ${i.description}`).includes(needle))
@@ -162,9 +173,37 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                   <Td className="whitespace-nowrap text-right">{formatMoney(i.amount_cents, i.currency)}</Td>
                   <Td className="whitespace-nowrap">{formatDate(i.issue_date)}</Td>
                   <Td className="whitespace-nowrap">{formatDate(i.due_date)}</Td>
-                  <Td><StatusBadge status={i.display_status} compact /></Td>
+                  <Td>
+                    <div className="flex flex-wrap gap-1">
+                      <StatusBadge status={i.display_status} compact />
+                      {declared.has(i.id) ? (
+                        <Badge tone="warning" title="The client says they paid. The invoice stays unpaid until you confirm it.">
+                          Payment declared
+                        </Badge>
+                      ) : null}
+                      {bankMatch.has(i.id) ? (
+                        <Badge tone="info" title="A bank payment may match this invoice. It becomes paid only when the client pays through Jinius or confirms their payment.">
+                          Bank match
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </Td>
                   <Td className="whitespace-nowrap text-right">
                     <div className="flex justify-end gap-2">
+                      {declared.has(i.id) ? (
+                        <>
+                          <form action={acceptPayment}>
+                            <input type="hidden" name="id" value={declared.get(i.id)!.id} />
+                            <input type="hidden" name="returnTo" value={returnTo} />
+                            <Button type="submit" size="sm" variant="primary">Confirm payment</Button>
+                          </form>
+                          <form action={declinePayment}>
+                            <input type="hidden" name="id" value={declared.get(i.id)!.id} />
+                            <input type="hidden" name="returnTo" value={returnTo} />
+                            <Button type="submit" size="sm">Decline</Button>
+                          </form>
+                        </>
+                      ) : null}
                       {i.direction === "receivable" && OPEN.includes(i.display_status) ? (
                         <form action={remindInvoice}>
                           <input type="hidden" name="id" value={i.id} />
