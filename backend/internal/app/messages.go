@@ -99,15 +99,15 @@ type msgSpec struct {
 // queueMessage renders the template for spec and queues the email. It returns "" when the
 // dedupe key (or the one-live-reminder-number rule) says it was already queued or sent.
 func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, error) {
-	var number, client, email, lang, link, company, optToken, currency string
+	var number, client, email, lang, link, company, optToken, currency, payToken string
 	var outstanding, amount, daysOverdue int64
 	var due time.Time
 	var optedOut bool
 	err := q.QueryRowContext(ctx, `SELECT o.number, o.counterparty_name, coalesce(c.email, ''), coalesce(c.language, co.language),
 			o.outstanding_cents, o.amount_cents, o.due_date, o.days_overdue, coalesce(o.payment_link_url, ''), co.name,
-			coalesce(c.optout_token, ''), o.currency::text, c.reminders_opted_out_at IS NOT NULL
+			coalesce(c.optout_token, ''), o.currency::text, c.reminders_opted_out_at IS NOT NULL, coalesce(o.pay_token, '')
 		FROM invoice_overview o JOIN counterparties c ON c.id = o.counterparty_id CROSS JOIN company co WHERE o.id = $1`, s.InvoiceID).
-		Scan(&number, &client, &email, &lang, &outstanding, &amount, &due, &daysOverdue, &link, &company, &optToken, &currency, &optedOut)
+		Scan(&number, &client, &email, &lang, &outstanding, &amount, &due, &daysOverdue, &link, &company, &optToken, &currency, &optedOut, &payToken)
 	if err != nil {
 		return "", err
 	}
@@ -118,8 +118,16 @@ func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, e
 	if email == "" {
 		return "", conflict("no_email", client+" has no email address")
 	}
+	if link == "" && payToken != "" {
+		link = "/pay/" + payToken // every invoice has a pay page, even one imported without a link
+	}
 	if strings.HasPrefix(link, "/") {
 		link = a.PublicURL + link
+	}
+	// In emails the pay page shows under a presentable address (KERDOS_PAY_LINK_URL), e.g.
+	// https://pay.kerdos.cy/<code>, instead of the server's own (often http://localhost:3000).
+	if base := strings.TrimRight(a.PayLinkURL, "/"); base != "" && payToken != "" && strings.HasSuffix(link, "/pay/"+payToken) {
+		link = base + "/" + payToken
 	}
 	shown := outstanding
 	if s.Kind == "invoice" || s.Kind == "receipt" {
@@ -149,9 +157,10 @@ func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, e
 			v := map[string]string{"customerName": client, "invoiceNumber": number, "amount": plainAmount(shown), "currency": currency,
 				"dueDate": longDate(due), "daysOverdue": strconv.FormatInt(daysOverdue, 10)}
 			subject, body = remind.Render(cs, v), remind.Render(cb, v)
-			if link != "" {
-				body += "\n\nPay online: " + link
-			}
+		}
+		// Every reminder links to the invoice's pay page, even when the wording leaves the link out.
+		if link != "" && !strings.Contains(body, link) {
+			body += "\n\nPay online: " + link
 		}
 		// A receiver who is a user is told what paying today earns: it shrinks with every reminder.
 		if user, err := a.receiverUser(ctx, q, s.InvoiceID); err != nil {

@@ -95,6 +95,7 @@ func (a *App) ConnectJinius(ctx context.Context, u User, environment, clientID, 
 	}
 	a.jiniusTokens.Store(u.ID, &tokenEntry{source: source, secret: clientSecret})
 	a.forgetJiniusSwitch()
+	a.afterJiniusAccountChange(u)
 	a.audit(ctx, a.DB, u.ID, "jinius.connected", "user", u.ID, map[string]any{"environment": environment, "client_id": clientID})
 	return a.JiniusConnection(ctx, u.ID)
 }
@@ -124,6 +125,7 @@ func (a *App) DisconnectJinius(ctx context.Context, u User) error {
 	}
 	a.jiniusTokens.Delete(u.ID)
 	a.forgetJiniusSwitch()
+	a.afterJiniusAccountChange(u)
 	a.audit(ctx, a.DB, u.ID, "jinius.disconnected", "user", u.ID, nil)
 	return nil
 }

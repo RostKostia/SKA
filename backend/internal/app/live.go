@@ -67,7 +67,8 @@ func (a *App) SendAllToJinius(ctx context.Context, u User) (SendAllResult, error
 		FROM invoice_overview o JOIN counterparties c ON c.id = o.counterparty_id
 		WHERE o.direction = 'receivable' AND o.status IN ('draft', 'sent') AND o.outstanding_cents > 0
 		  AND o.provider IS NULL
-		ORDER BY o.issue_date, o.number`)
+		  AND coalesce((SELECT j.jinius_account FROM invoices j WHERE j.id = o.id), '') IN ('', $1)
+		ORDER BY o.issue_date, o.number`, a.jiniusAccount(ctx))
 	if err != nil {
 		return res, err
 	}
@@ -128,8 +129,8 @@ func (a *App) issueOnJinius(ctx context.Context, u User, id string) error {
 	}
 	return a.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE invoices SET provider = $2, external_id = $3, jinius_status = nullif($4, ''),
-			jinius_error = nullif($5, ''), jinius_synced_at = now() WHERE id = $1`,
-			id, d.Provider, d.ExternalID, d.Status, strings.Join(d.Warnings, "; ")); err != nil {
+			jinius_error = nullif($5, ''), jinius_synced_at = now(), jinius_account = coalesce(jinius_account, nullif($6, '')) WHERE id = $1`,
+			id, d.Provider, d.ExternalID, d.Status, strings.Join(d.Warnings, "; "), a.jiniusAccount(ctx)); err != nil {
 			return err
 		}
 		a.audit(ctx, tx, u.ID, "invoice.issued_on_jinius", "invoice", id, map[string]any{"external_id": d.ExternalID})

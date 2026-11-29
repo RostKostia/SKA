@@ -12,6 +12,7 @@ import {
   sendAllToJinius,
   syncJinius,
 } from "@/app/(app)/actions";
+import { CopyLinkButton } from "@/components/invoice/CopyLinkButton";
 import { JiniusBadge } from "@/components/invoice/JiniusBadge";
 import { CampaignChat } from "@/components/chat/CampaignChat";
 import { CsvImportDrop } from "@/components/CsvImportDrop";
@@ -332,11 +333,14 @@ async function InvoicesPageContent({ searchParams }: { searchParams: Promise<Par
                           </form>
                         </>
                       ) : null}
-                      {/* TEMPORARY: Pay on every open invoice, with mock results (KERDOS_MOCK_PAYMENTS). */}
-                      {OPEN.includes(i.display_status) ? (
+                      {/* A supplier's bill: Pay opens the "Pay this invoice" window. Our own invoice: copy the client's pay link. */}
+                      {OPEN.includes(i.display_status) && i.direction === "payable" ? (
                         <Button asChild size="sm" variant="primary">
                           <Link href={`/invoices/${i.id}/pay`}>Pay</Link>
                         </Button>
+                      ) : null}
+                      {OPEN.includes(i.display_status) && i.direction === "receivable" ? (
+                        <CopyLinkButton link={i.payment_link_url ?? (i.pay_token ? `/pay/${i.pay_token}` : `/invoices/${i.id}/pay`)} />
                       ) : null}
                       {i.direction === "receivable" ? (
                         <Button asChild size="sm">

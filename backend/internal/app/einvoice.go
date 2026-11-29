@@ -171,8 +171,23 @@ func (a *App) SyncJiniusCompany(ctx context.Context) error {
 	if !ok || a.Deliverer.Name() != "jinius" {
 		return nil
 	}
+	acct := a.jiniusAccount(ctx)
 	p, err := dir.Self(ctx)
 	if err != nil {
+		// Unknown company, but another account than last time: the old account's details must go.
+		if _, cerr := a.DB.ExecContext(ctx, `UPDATE company SET legal_name = NULL, vat_number = NULL, tax_id = NULL,
+			company_reg_number = NULL, city = NULL, postcode = NULL, address = NULL, jinius_account = $1,
+			name = 'Jinius account ' || left($1, 8)
+			WHERE jinius_account IS NOT NULL AND jinius_account IS DISTINCT FROM $1 AND $1 <> ''`, acct); cerr != nil {
+			return cerr
+		}
+		return err
+	}
+	// Another Jinius account than last time: its details replace the old account's.
+	if _, err := a.DB.ExecContext(ctx, `UPDATE company SET legal_name = NULL, vat_number = NULL, tax_id = NULL,
+		company_reg_number = NULL, city = NULL, postcode = NULL, address = CASE WHEN jinius_account IS NULL THEN address END,
+		name = CASE WHEN nullif($2, '') IS NOT NULL THEN $2 ELSE name END, jinius_account = $1
+		WHERE jinius_account IS DISTINCT FROM $1 AND $1 <> ''`, acct, p.Name); err != nil {
 		return err
 	}
 	_, err = a.DB.ExecContext(ctx, `UPDATE company SET legal_name = coalesce(nullif($1, ''), legal_name),
@@ -318,6 +333,13 @@ func (a *App) loadEinvoice(ctx context.Context, q querier, id string, withPDF bo
 		payURL = *inv.PaymentLinkURL
 	} else if inv.PayToken != "" && a.PublicURL != "" {
 		payURL = a.PublicURL + "/pay/" + inv.PayToken
+	}
+	if strings.HasPrefix(payURL, "/") {
+		payURL = a.PublicURL + payURL
+	}
+	// The form and PDF go to clients like the emails: show the presentable address (KERDOS_PAY_LINK_URL).
+	if base := strings.TrimRight(a.PayLinkURL, "/"); base != "" && inv.PayToken != "" && strings.HasSuffix(payURL, "/pay/"+inv.PayToken) {
+		payURL = base + "/" + inv.PayToken
 	}
 	reference := ""
 	if provider == "jinius" && external != "" {

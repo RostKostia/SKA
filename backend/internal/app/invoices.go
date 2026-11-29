@@ -41,7 +41,9 @@ type Invoice struct {
 	// Where it stands on Jinius: its status there (WaitingApproval, Approved, Paid, Rejected,
 	// Voided, InReview), "email_only" when the client isn't on Jinius, "" before it was sent.
 	JiniusStatus string `json:"jinius_status"`
-	JiniusError  string `json:"jinius_error,omitempty"`
+	// JiniusAccount is the client id of the Jinius account it belongs to; "" for local invoices.
+	JiniusAccount string `json:"jinius_account,omitempty"`
+	JiniusError   string `json:"jinius_error,omitempty"`
 	// The stars paying it today earns (an open invoice), 0 once it is overdue.
 	StarsNow int64 `json:"stars_now"`
 }
@@ -51,6 +53,7 @@ const invoiceSelect = `SELECT id::text, number, direction, counterparty_id::text
 	days_overdue, is_financed, source, source_text, payment_link_url, coalesce(pay_token, ''), sent_at, paid_at,
 	coalesce((SELECT j.jinius_status FROM invoices j WHERE j.id = invoice_overview.id), ''),
 	coalesce((SELECT j.jinius_error FROM invoices j WHERE j.id = invoice_overview.id), ''),
+	coalesce((SELECT j.jinius_account FROM invoices j WHERE j.id = invoice_overview.id), ''),
 	kerdos_today()
 	FROM invoice_overview `
 
@@ -64,7 +67,7 @@ func scanInvoice(s scanner) (Invoice, error) {
 	err := s.Scan(&i.ID, &i.Number, &i.Direction, &i.CounterpartyID, &i.CounterpartyName, &i.Description,
 		&i.AmountCents, &i.VATCents, &i.PaidCents, &i.OutstandingCents, &i.Currency, &i.IssueDate.Time, &i.DueDate.Time,
 		&i.Status, &i.DisplayStatus, &i.DaysOverdue, &i.IsFinanced, &i.Source, &srcText, &link, &i.PayToken, &sent, &paid,
-		&i.JiniusStatus, &i.JiniusError, &today)
+		&i.JiniusStatus, &i.JiniusError, &i.JiniusAccount, &today)
 	i.SourceText, i.PaymentLinkURL, i.SentAt, i.PaidAt = strPtr(srcText), strPtr(link), timePtr(sent), timePtr(paid)
 	if i.Status == "sent" && i.OutstandingCents > 0 {
 		i.StarsNow = starsFor(i.IssueDate.Time, i.DueDate.Time, today, i.AmountCents, i.OutstandingCents)
@@ -73,8 +76,10 @@ func scanInvoice(s scanner) (Invoice, error) {
 }
 
 func (a *App) ListInvoices(ctx context.Context, direction, displayStatus string) ([]Invoice, error) {
+	// Only the active Jinius account's invoices, and the local ones.
 	rows, err := a.DB.QueryContext(ctx, invoiceSelect+`WHERE ($1 = '' OR direction = $1) AND ($2 = '' OR display_status = $2)
-		ORDER BY issue_date DESC, number DESC`, direction, displayStatus)
+		AND coalesce((SELECT j.jinius_account FROM invoices j WHERE j.id = invoice_overview.id), '') IN ('', $3)
+		ORDER BY issue_date DESC, number DESC`, direction, displayStatus, a.jiniusAccount(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -347,8 +352,9 @@ func (a *App) sendInvoice(ctx context.Context, u User, id string) (SentInvoice, 
 	var msgID string
 	err = a.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE invoices SET status = 'sent', sent_at = now(), provider = nullif($2, ''), external_id = nullif($3, ''),
-				payment_link_url = $4, jinius_status = nullif($5, ''), jinius_error = nullif($6, ''), jinius_synced_at = now()
-			WHERE id = $1 AND status = 'draft'`, id, d.Provider, d.ExternalID, d.PaymentLinkURL, jiniusStatus, jiniusErr); err != nil {
+				payment_link_url = $4, jinius_status = nullif($5, ''), jinius_error = nullif($6, ''), jinius_synced_at = now(),
+				jinius_account = coalesce(jinius_account, nullif($7, ''))
+			WHERE id = $1 AND status = 'draft'`, id, d.Provider, d.ExternalID, d.PaymentLinkURL, jiniusStatus, jiniusErr, a.jiniusAccount(ctx)); err != nil {
 			return err
 		}
 		var err error
