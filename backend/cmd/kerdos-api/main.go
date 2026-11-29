@@ -73,24 +73,36 @@ func run(log *slog.Logger) error {
 	a.JiniusURL, a.JiniusProductionURL = cfg.JiniusBaseURL, cfg.JiniusProductionURL
 	a.JiniusSyncEvery = cfg.JiniusSyncInterval
 	a.MockPayments = cfg.MockPayments
-	switch {
-	case cfg.JiniusMode == "mock":
-	case cfg.JiniusClientID != "" && cfg.JiniusClientSecret != "":
-		base := cfg.JiniusBaseURL
-		if base == "" {
-			base = jinius.IntegrationURL
+	a.SyncOnAccountChange = true
+	if cfg.PayLinkURL != "off" {
+		a.PayLinkURL = cfg.PayLinkURL
+	}
+	if cfg.JiniusMode != "mock" {
+		// The Jinius account connected on the Account page (the latest one) comes first; the keys in
+		// .env are the fallback; the mock when there is neither.
+		var env *jinius.HTTP
+		if cfg.JiniusClientID != "" && cfg.JiniusClientSecret != "" {
+			base := cfg.JiniusBaseURL
+			if base == "" {
+				base = jinius.IntegrationURL
+			}
+			log.Info("Jinius keys in .env (used when no account is connected on the Account page)", "base_url", base, "client_id", cfg.JiniusClientID)
+			env = &jinius.HTTP{
+				Tokens:    &jinius.TokenSource{BaseURL: strings.TrimRight(base, "/"), ClientID: cfg.JiniusClientID, ClientSecret: cfg.JiniusClientSecret, HTTP: httpClient},
+				PublicURL: cfg.PublicURL, HTTP: httpClient, Log: log,
+				Issuer: jinius.Party{VATNumber: cfg.JiniusIssuerVAT, TaxID: cfg.JiniusIssuerTIC, RegNumber: cfg.JiniusIssuerReg},
+			}
+		} else if cfg.JiniusMode == "real" && cfg.TokenKey == "" {
+			return errors.New("KERDOS_JINIUS=real needs JINIUS_CLIENT_ID and JINIUS_CLIENT_SECRET, or KERDOS_TOKEN_KEY and a Jinius account connected on the Account page")
 		}
-		log.Info("using the Jinius keys from .env", "base_url", base, "client_id", cfg.JiniusClientID)
-		a.Deliverer = &jinius.HTTP{
-			Tokens:    &jinius.TokenSource{BaseURL: strings.TrimRight(base, "/"), ClientID: cfg.JiniusClientID, ClientSecret: cfg.JiniusClientSecret, HTTP: httpClient},
-			PublicURL: cfg.PublicURL, HTTP: httpClient, Log: log,
-			Issuer: jinius.Party{VATNumber: cfg.JiniusIssuerVAT, TaxID: cfg.JiniusIssuerTIC, RegNumber: cfg.JiniusIssuerReg},
+		a.Deliverer = &app.JiniusSwitch{App: a, Mock: jinius.Mock{PublicURL: cfg.PublicURL}, Env: env}
+		// Invoices sent before accounts were told apart belong to the .env account.
+		if cfg.JiniusClientID != "" {
+			if _, err := db.ExecContext(ctx, `UPDATE invoices SET jinius_account = $1
+				WHERE jinius_account IS NULL AND (provider = 'jinius' OR jinius_status IS NOT NULL)`, cfg.JiniusClientID); err != nil {
+				log.Warn("tag earlier Jinius invoices", "err", err)
+			}
 		}
-	case cfg.JiniusMode == "real" && cfg.TokenKey == "":
-		return errors.New("KERDOS_JINIUS=real needs JINIUS_CLIENT_ID and JINIUS_CLIENT_SECRET, or KERDOS_TOKEN_KEY and a Jinius account connected on the Account page")
-	default:
-		// The Jinius account connected on the Account page; the mock until one is connected.
-		a.Deliverer = &app.JiniusSwitch{App: a, Mock: jinius.Mock{PublicURL: cfg.PublicURL}}
 	}
 	if cfg.SMTPHost != "" {
 		a.Mailer = mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}

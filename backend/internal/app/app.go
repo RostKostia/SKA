@@ -38,6 +38,7 @@ type App struct {
 	// this server (the mockup), as scheme://host[:port].
 	ReturnOrigins []string
 	PublicURL     string // the frontend, for absolute pay links in emails
+	PayLinkURL    string // KERDOS_PAY_LINK_URL: the address pay links show in emails, e.g. https://pay.kerdos.cy; empty: PublicURL/pay
 	Demo          bool   // enables skip time and reset
 	SeedFile      string
 	FeeBP         int64 // sample fee on simulated financing offers, in basis points
@@ -55,8 +56,11 @@ type App struct {
 	JiniusSyncEvery time.Duration
 	// MockPayments (KERDOS_MOCK_PAYMENTS, TEMPORARY, on by default): "Pay now" works on every open
 	// invoice and its result is made up: no Jinius call, no email; only the balance moves.
-	MockPayments   bool
-	jiniusLastSync time.Time
+	MockPayments bool
+	// SyncOnAccountChange: connecting another Jinius account loads its company details and
+	// invoices in the background (the server sets it; tests call the steps themselves).
+	SyncOnAccountChange bool
+	jiniusLastSync      time.Time
 
 	kick chan struct{}
 }

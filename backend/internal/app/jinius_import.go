@@ -74,10 +74,12 @@ func (a *App) importOne(ctx context.Context, u User, direction string, r jinius.
 		return "skipped", nil
 	}
 	outcome := ""
+	acct := a.jiniusAccount(ctx)
 	err := a.tx(ctx, func(tx *sql.Tx) error {
-		// Already here: refresh its Jinius status (the status sync books payments).
+		// Already here for this account: refresh its Jinius status (the status sync books payments).
 		var existing string
-		err := tx.QueryRowContext(ctx, `SELECT id::text FROM invoices WHERE provider = 'jinius' AND external_id = $1`, r.ID).Scan(&existing)
+		err := tx.QueryRowContext(ctx, `SELECT id::text FROM invoices WHERE provider = 'jinius' AND external_id = $1
+			AND coalesce(jinius_account, '') = $2 AND direction = $3`, r.ID, acct, direction).Scan(&existing)
 		if err == nil {
 			outcome = "existing"
 			_, err = tx.ExecContext(ctx, `UPDATE invoices SET jinius_status = $2, jinius_synced_at = now() WHERE id = $1`, existing, r.Status)
@@ -93,11 +95,12 @@ func (a *App) importOne(ctx context.Context, u User, direction string, r jinius.
 		// One of ours with the same serial number (issued before the link was kept): tie them.
 		if direction == "receivable" {
 			var id string
-			err := tx.QueryRowContext(ctx, `SELECT id::text FROM invoices WHERE direction = 'receivable' AND number = $1`, r.Number).Scan(&id)
+			err := tx.QueryRowContext(ctx, `SELECT id::text FROM invoices WHERE direction = 'receivable' AND number = $1
+				AND coalesce(jinius_account, '') IN ('', $2)`, r.Number, acct).Scan(&id)
 			if err == nil {
 				outcome = "linked"
 				_, err = tx.ExecContext(ctx, `UPDATE invoices SET provider = 'jinius', external_id = $2, jinius_status = $3, jinius_error = NULL,
-					jinius_synced_at = now() WHERE id = $1`, id, r.ID, r.Status)
+					jinius_synced_at = now(), jinius_account = nullif($4, '') WHERE id = $1`, id, r.ID, r.Status, acct)
 				return err
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -128,10 +131,10 @@ func (a *App) importOne(ctx context.Context, u User, direction string, r jinius.
 		}
 		var id string
 		err = tx.QueryRowContext(ctx, `INSERT INTO invoices (number, direction, counterparty_id, description, amount_cents, vat_cents, currency,
-				issue_date, due_date, status, source, provider, external_id, sent_at, jinius_status, jinius_synced_at, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'sent', 'import', 'jinius', $10, now(), $11, now(), $12)
+				issue_date, due_date, status, source, provider, external_id, sent_at, jinius_status, jinius_synced_at, created_by, jinius_account)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'sent', 'import', 'jinius', $10, now(), $11, now(), $12, nullif($13, ''))
 			ON CONFLICT DO NOTHING RETURNING id::text`,
-			r.Number, direction, cpID, desc, r.TotalCents, r.VATCents, r.Currency, issue, due, r.ID, r.Status, nullable(u.ID)).Scan(&id)
+			r.Number, direction, cpID, desc, r.TotalCents, r.VATCents, r.Currency, issue, due, r.ID, r.Status, nullable(u.ID), acct).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			outcome = "skipped" // same number from the same supplier already here
 			return nil

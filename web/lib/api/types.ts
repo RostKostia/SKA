@@ -72,6 +72,7 @@ export type Invoice = {
   source: string;
   source_text: string | null;
   payment_link_url: string | null;
+  pay_token?: string; // the client's pay page is /pay/{pay_token}
   sent_at: string | null;
   paid_at: string | null;
   // Its status on Jinius (WaitingApproval, Approved, Paid, Rejected, Voided, InReview), "email_only"

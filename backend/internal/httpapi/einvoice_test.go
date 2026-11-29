@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -37,7 +38,12 @@ func startFakeJinius(t *testing.T) (*fakeJinius, string) {
 	f := &fakeJinius{docs: map[string]map[string]any{}, pdfs: map[string]int{}, status: map[string]string{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
-		claims, _ := json.Marshal(map[string]any{"vatNumber": "10101011C", "taxIdNumber": "10101011C"})
+		_ = r.ParseForm()
+		c := map[string]any{"vatNumber": "10101011C", "taxIdNumber": "10101011C"}
+		if r.Form.Get("client_id") == "kostas-account" {
+			c = map[string]any{"sub": "kostas"} // a token that doesn't say who the account is
+		}
+		claims, _ := json.Marshal(c)
 		tok := "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".x"
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": tok, "expires_in": 3600})
 	})
@@ -581,5 +587,109 @@ func TestMockPayments(t *testing.T) {
 	b.call("POST", "/api/invoices/"+rent+"/pay-bill", nil, 200, &res)
 	if res.Invoice.Status != "paid" || res.Jinius != "mock" || balance() != before-150000 {
 		t.Fatalf("payable: %+v", res)
+	}
+}
+
+// TestRemindersAlwaysLinkThePayPage: a reminder carries the invoice's pay link even when the
+// template leaves it out and the invoice was stored without one.
+func TestRemindersAlwaysLinkThePayPage(t *testing.T) {
+	b, a, db := newDevServer(t)
+	var id, token string
+	if err := db.QueryRow(`SELECT o.id::text, o.pay_token FROM invoice_overview o WHERE o.direction = 'receivable' AND o.display_status = 'overdue' LIMIT 1`).Scan(&id, &token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE invoices SET payment_link_url = NULL WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE message_templates SET body = replace(body, '{payment_link}', '') WHERE kind IN ('upcoming', 'overdue')`); err != nil {
+		t.Fatal(err)
+	}
+	var m app.Message
+	b.call("POST", "/api/invoices/"+id+"/remind", nil, 201, &m)
+	if want := "/pay/" + token; !strings.Contains(m.Body, want) || strings.Count(m.Body, want) != 1 {
+		t.Fatalf("reminder body has no single pay link %s:\n%s", want, m.Body)
+	}
+	// With a presentable address for emails, the link shows under it.
+	a.PayLinkURL = "https://pay.kerdos.cy"
+	if _, err := db.Exec(`DELETE FROM outbound_messages WHERE invoice_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	b.call("POST", "/api/invoices/"+id+"/remind", nil, 201, &m)
+	if want := "https://pay.kerdos.cy/" + token; !strings.Contains(m.Body, want) || strings.Contains(m.Body, "/pay/"+token) {
+		t.Fatalf("reminder body should link %s:\n%s", want, m.Body)
+	}
+}
+
+// TestJiniusAccountsAreKeptApart: an invoice issued with one Jinius account isn't listed when
+// another account is connected; that account imports the same Jinius document as its own payable.
+func TestJiniusAccountsAreKeptApart(t *testing.T) {
+	b, a, db := newDevServer(t)
+	if _, err := db.Exec(`DELETE FROM jinius_connections`); err != nil {
+		t.Fatal(err)
+	}
+	fj, jurl := startFakeJinius(t)
+	a.TokenBox = testBox(t, 5)
+	a.JiniusURL = jurl
+	a.Deliverer = &app.JiniusSwitch{App: a, Mock: jinius.Mock{PublicURL: "http://front"}}
+	connect := func(id string) {
+		b.call("PUT", "/api/me/jinius", map[string]string{"environment": "integration", "client_id": id, "client_secret": "secret"}, 200, nil)
+	}
+	listed := func(direction, number string) bool {
+		var out struct{ Invoices []app.Invoice }
+		b.call("GET", "/api/invoices?direction="+direction, nil, 200, &out)
+		for _, i := range out.Invoices {
+			if i.Number == number {
+				return true
+			}
+		}
+		return false
+	}
+
+	connect("kerdos-account")
+	var kostas string
+	_ = db.QueryRow(`SELECT id::text FROM counterparties WHERE name = 'Kostas Hadjis'`).Scan(&kostas)
+	b.call("PUT", "/api/counterparties/"+kostas+"/tax", map[string]any{"vat_number": "10202020K", "tax_id": "10202020K"}, 200, nil)
+	var sent struct {
+		app.Invoice
+		Email *app.Message `json:"email"`
+	}
+	b.call("POST", "/api/invoices", map[string]any{"counterparty_id": kostas, "lines": []map[string]any{
+		{"description": "Work", "quantity_milli": 1000, "unit": "service", "unit_price_cents": 10000, "tax_code": "NineteenPercent"}}}, 201, &sent)
+	if sent.JiniusAccount != "kerdos-account" || !listed("receivable", sent.Number) {
+		t.Fatalf("issued with the first account: %+v", sent.Invoice)
+	}
+
+	// The recipient's account: our receivable is not theirs; the same document is their payable.
+	connect("kostas-account")
+	if listed("receivable", sent.Number) {
+		t.Fatal("the other account's invoice is still listed")
+	}
+	doc := fj.created[len(fj.created)-1]
+	doc["issuerLegalEntityDetails"] = map[string]any{"registeredBusinessName": "Kerdos Demo Ltd", "registeredAddress": "1 Makariou Ave",
+		"registeredAddressCity": "Nicosia", "registeredAddressPostalCode": "1065", "registeredCountry": "Cyprus", "registeredCountryCode": "CY"}
+	fj.payable = []map[string]any{doc}
+	fj.mu.Lock()
+	fj.docs = map[string]map[string]any{} // the recipient issued nothing
+	fj.mu.Unlock()
+	var imp app.JiniusImportResult
+	b.call("POST", "/api/jinius/import", nil, 200, &imp)
+	if imp.Imported != 1 || !listed("payable", sent.Number) {
+		t.Fatalf("recipient's import: %+v", imp)
+	}
+	// Who "we" are now comes from the bill's recipient: the bill is from the issuer to the recipient.
+	var res app.JiniusSyncResult
+	b.call("POST", "/api/jinius/sync", nil, 200, &res)
+	var billID string
+	_ = db.QueryRow(`SELECT id::text FROM invoices WHERE direction = 'payable' AND number = $1`, sent.Number).Scan(&billID)
+	var form struct{ Seller, Buyer struct{ Name, VAT string } }
+	b.call("GET", "/api/invoices/"+billID+"/form", nil, 200, &form)
+	if form.Buyer.Name != "Kostas Hadjis Plumbing Ltd" || form.Seller.Name != "Kerdos Demo Ltd" {
+		t.Fatalf("bill parties: from %q to %q (sync errors %v)", form.Seller.Name, form.Buyer.Name, res.Errors)
+	}
+
+	// Back to the issuer: their invoice is there again, the recipient's payable is not.
+	connect("kerdos-account")
+	if !listed("receivable", sent.Number) || listed("payable", sent.Number) {
+		t.Fatal("switching back did not show the issuer's books")
 	}
 }
