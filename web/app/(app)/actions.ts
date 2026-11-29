@@ -479,6 +479,8 @@ export async function payBill(data: FormData) {
         ? `Paid ${formatMoney(inv.amount_cents, inv.currency)} to ${inv.counterparty_name} for ${inv.number}.`
         : `${inv.counterparty_name} paid ${formatMoney(inv.amount_cents, inv.currency)} for ${inv.number}.`,
     ];
+    if (res.discount_cents > 0) parts.push(`Your stars saved ${formatMoney(res.discount_cents, inv.currency)}.`);
+    if (res.stars_earned > 0) parts.push(`You earned ${res.stars_earned} ★.`);
     if (res.balance_cents !== null) parts.push(`Balance now ${formatMoney(res.balance_cents, "EUR")}.`);
     if (res.jinius === "paid") parts.push("Paid through Jinius OneBank.");
     if (res.jinius === "mock") parts.push("(Mock payment: Jinius wasn't called.)");
@@ -553,4 +555,16 @@ export async function createInvoice(data: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(flash(`/invoices/${id}`, { notice }));
+}
+
+// The star menu: spend stars on a discount for the next bill, or move them to the Jinius marketplace.
+export async function redeemStars(data: FormData) {
+  await run(data, async () => {
+    const kind = text(data, "kind") === "transfer" ? "transfer" : "discount";
+    const before = (await getApi().getStars()).balance;
+    const st = await getApi().redeemStars(kind);
+    return kind === "transfer"
+      ? `${before} stars are on their way to the Jinius marketplace. Balance now ${st.balance}.`
+      : `${st.discount_percent}% off your next bill (up to ${formatMoney(st.discount_max_cents, "EUR")}) is ready. Balance now ${st.balance} stars.`;
+  });
 }

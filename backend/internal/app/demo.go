@@ -208,7 +208,7 @@ func (a *App) skipOneDay(ctx context.Context) (DayReport, error) {
 
 // Accounts (users, sessions, Google tokens, invitations) are kept, so a reset doesn't sign
 // everyone out. Only the business's data goes.
-const resetSQL = `TRUNCATE audit_log, chat_messages, outbound_messages, payment_initiations, payments, bank_transactions,
+const resetSQL = `TRUNCATE audit_log, star_ledger, chat_messages, outbound_messages, payment_initiations, payments, bank_transactions,
 	cashflows, balance_snapshots, bank_accounts, bank_connections, financing_offer_invoices, invoice_lines, invoices,
 	financing_offers, forecast_runs, budgets, invoice_counters, counterparties, message_templates, reminder_policies,
 	company RESTART IDENTITY CASCADE;

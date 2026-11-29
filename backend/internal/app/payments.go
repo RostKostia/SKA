@@ -34,22 +34,27 @@ const (
 )
 
 type paymentIn struct {
-	InvoiceID     string
-	AmountCents   int64
-	Basis         string
-	Method        string
-	ExternalID    string // the Jinius payment or invoice id: the evidence for the Jinius flows
-	DeclarationID string // the accepted declaration, for flow 2
-	BankTxID      any    // the simulated bank movement, mock bank only
+	InvoiceID      string
+	AmountCents    int64
+	Basis          string
+	Method         string
+	ExternalID     string // the Jinius payment or invoice id: the evidence for the Jinius flows
+	DeclarationID  string // the accepted declaration, for flow 2
+	BankTxID       any    // the simulated bank movement, mock bank only
+	UserID         string // who paid, for a bill: they earn the stars
+	StarRedemption string // the used discount a star_discount payment books
 }
 
 // recordPayment is the only place that inserts a payment.
 func (a *App) recordPayment(ctx context.Context, tx *sql.Tx, in paymentIn) (string, error) {
 	var id string
-	err := tx.QueryRowContext(ctx, `INSERT INTO payments (invoice_id, amount_cents, method, bank_transaction_id, provider, external_id, basis, declaration_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id::text`,
-		in.InvoiceID, in.AmountCents, in.Method, in.BankTxID, a.Deliverer.Name(), nullable(in.ExternalID), in.Basis, nullable(in.DeclarationID)).Scan(&id)
-	return id, err
+	err := tx.QueryRowContext(ctx, `INSERT INTO payments (invoice_id, amount_cents, method, bank_transaction_id, provider, external_id, basis, declaration_id, star_redemption_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id::text`,
+		in.InvoiceID, in.AmountCents, in.Method, in.BankTxID, a.Deliverer.Name(), nullable(in.ExternalID), in.Basis, nullable(in.DeclarationID), nullable(in.StarRedemption)).Scan(&id)
+	if err != nil || in.Basis == "star_discount" { // a discount earns nothing: the cash payment already did
+		return id, err
+	}
+	return id, a.awardStars(ctx, tx, in.InvoiceID, id, in.UserID, in.AmountCents)
 }
 
 // Flow 1.

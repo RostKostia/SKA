@@ -55,6 +55,7 @@ export const invoice: Invoice = {
   sent_at: "2026-10-01T10:00:00Z",
   paid_at: null,
   jinius_status: "",
+  stars_now: 0,
 };
 
 const forecast: Forecast = {
@@ -172,6 +173,7 @@ const answers: Record<string, unknown> = {
   "GET /api/payment-suggestions": { suggestions: [] },
   "GET /api/team": team,
   "GET /api/me": owner,
+  "GET /api/me/stars": { balance: 135, discounts_ready: 1, to_redeem: 100, discount_percent: 5, discount_max_cents: 5000, next_discount: { percent: 5, max_cents: 5000 }, history: [] },
   "GET /api/me/jinius": jinius,
   "GET /api/auth/status": authStatus,
   "GET /api/exports/sheets": sheets,
@@ -186,4 +188,9 @@ export async function fakeFetch(input: URL | RequestInfo, init?: RequestInit): P
   const key = `${init?.method ?? "GET"} ${url.pathname}`;
   if (!(key in answers)) return Response.json({ error: { code: "not_faked", message: `${key} is not faked` } }, { status: 404 });
   return Response.json(answers[key]);
+}
+
+// Answers a test can replace, e.g. to sign someone in.
+export function fake(key: string, answer: unknown) {
+  answers[key] = answer;
 }

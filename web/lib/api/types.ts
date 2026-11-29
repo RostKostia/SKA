@@ -78,6 +78,8 @@ export type Invoice = {
   // when the client isn't on Jinius, "" before it was sent.
   jinius_status: string;
   jinius_error?: string;
+  // What its receiver would earn by paying today (an open receivable): 0 when overdue.
+  stars_now: number;
 };
 
 // Jinius VAT categories ("taxPercentage"): Cyprus's rates and the zero / exempt categories.
@@ -167,6 +169,8 @@ export type PayBillResult = {
   jinius: "" | "paid" | "marked_paid" | "mock";
   jinius_status?: string;
   warning?: string;
+  stars_earned: number;
+  discount_cents: number;
 };
 
 export type SendAllResult = { sent: number; skipped: string[]; errors: string[] };
@@ -476,4 +480,15 @@ export type ImportResult = {
   results_written: boolean;
   tabs: ImportTabSummary[];
   rows: ImportRow[];
+};
+
+// A user's stars: a bonus for paying an invoice early. History is the latest changes, newest first.
+export type Stars = {
+  balance: number;
+  discounts_ready: number; // discounts bought and waiting for the next bill
+  to_redeem: number; // stars a discount costs and a transfer needs at least
+  discount_percent: number;
+  discount_max_cents: number;
+  next_discount: { percent: number; max_cents: number } | null; // the terms the next bill gets
+  history: { kind: "earned" | "spent"; stars: number; invoice_number?: string; note?: string; at: string }[];
 };

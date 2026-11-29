@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -150,6 +151,16 @@ func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, e
 			subject, body = remind.Render(cs, v), remind.Render(cb, v)
 			if link != "" {
 				body += "\n\nPay online: " + link
+			}
+		}
+		// A receiver who is a user is told what paying today earns: it shrinks with every reminder.
+		if user, err := a.receiverUser(ctx, q, s.InvoiceID); err != nil {
+			return "", err
+		} else if user != "" {
+			if stars, err := a.starsOffered(ctx, q, s.InvoiceID); err != nil {
+				return "", err
+			} else if stars > 0 {
+				body += fmt.Sprintf("\n\nPay today and earn %d ★.", stars)
 			}
 		}
 		// Every reminder says how to stop them.

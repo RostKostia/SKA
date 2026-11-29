@@ -12,6 +12,7 @@ import type {
   ImportStatus,
   Invoice,
   JiniusStatus,
+  Stars,
   Message,
   MyReminderSettings,
   MyReminders,
@@ -89,6 +90,8 @@ export interface ApiClient {
   getCounterpartyTax(id: string): Promise<CounterpartyTax>;
   findJiniusEmail(id: string): Promise<{ email: string; note: string }>;
   saveCounterpartyTax(id: string, input: Partial<CounterpartyTax>): Promise<CounterpartyTax>;
+  getStars(): Promise<Stars>;
+  redeemStars(kind: "discount" | "transfer"): Promise<Stars>;
   getJinius(): Promise<JiniusStatus>;
   connectJinius(input: { environment: string; client_id: string; client_secret: string }): Promise<JiniusStatus>;
   disconnectJinius(): Promise<void>;
