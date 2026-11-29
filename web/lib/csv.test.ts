@@ -26,6 +26,7 @@ const invoice = (over: Partial<Invoice>): Invoice => ({
   sent_at: null,
   paid_at: null,
   jinius_status: "",
+  stars_now: 0,
   ...over,
 });
 

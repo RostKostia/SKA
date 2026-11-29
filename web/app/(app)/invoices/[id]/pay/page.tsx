@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { Star } from "lucide-react";
 import { delayBill, payBill } from "@/app/(app)/actions";
 import { apiErrorView } from "@/components/ErrorPanel";
 import { InvoiceSheet } from "@/components/invoice/InvoiceSheet";
@@ -9,7 +10,7 @@ import { PageFallback } from "@/components/PageFallback";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { getApi } from "@/lib/api";
-import type { Invoice, InvoiceForm } from "@/lib/api/types";
+import type { Invoice, InvoiceForm, Stars } from "@/lib/api/types";
 import { formatMoney } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Pay this invoice · Kerdos" };
@@ -22,9 +23,11 @@ async function PayContent({ params }: { params: Promise<{ id: string }> }) {
   let invoice: Invoice;
   let form: InvoiceForm;
   let balance: number | null = null;
+  let stars: Stars | null = null;
   try {
     [invoice, form] = await Promise.all([getApi().getInvoice(id), getApi().getInvoiceForm(id)]);
     balance = (await getApi().getDashboard().catch(() => null))?.balance_cents ?? null;
+    stars = await getApi().getStars().catch(() => null);
   } catch (error) {
     return apiErrorView(error);
   }
@@ -32,7 +35,11 @@ async function PayContent({ params }: { params: Promise<{ id: string }> }) {
   const back = incoming ? "/invoices?direction=payable" : "/invoices";
   const open = invoice.status === "sent" && invoice.outstanding_cents > 0;
   const amount = invoice.outstanding_cents;
-  const after = balance === null ? null : incoming ? balance - amount : balance + amount;
+  // A discount bought with stars takes its share off a bill, and only the rest leaves the account.
+  const next = incoming ? stars?.next_discount : null;
+  const discount = next ? Math.min(Math.floor((amount * next.percent) / 100), next.max_cents) : 0;
+  const toPay = amount - discount;
+  const after = balance === null ? null : incoming ? balance - toPay : balance + amount;
   const money = (c: number) => formatMoney(c, invoice.currency || "EUR");
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
@@ -59,6 +66,29 @@ async function PayContent({ params }: { params: Promise<{ id: string }> }) {
             <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-sm sm:max-w-md">
               <dt className="text-muted">{incoming ? "To pay" : "To receive"}</dt>
               <dd className="text-right text-lg font-semibold tabular-nums">{money(amount)}</dd>
+              {discount > 0 && next ? (
+                <>
+                  <dt className="text-muted">Star discount ({next.percent}%, up to {money(next.max_cents)})</dt>
+                  <dd className="text-right tabular-nums text-success">−{money(discount)}</dd>
+                  <dt className="text-muted">You pay</dt>
+                  <dd className="text-right text-lg font-semibold tabular-nums">{money(toPay)}</dd>
+                </>
+              ) : null}
+              {incoming ? (
+                <>
+                  <dt className="text-muted">Stars for paying today</dt>
+                  <dd className="flex items-center justify-end gap-1 tabular-nums">
+                    {invoice.stars_now > 0 ? (
+                      <>
+                        <Star className="size-4 fill-warning text-warning" aria-hidden="true" />
+                        {invoice.stars_now}
+                      </>
+                    ) : (
+                      <span className="text-muted">none, it is past the due date</span>
+                    )}
+                  </dd>
+                </>
+              ) : null}
               {balance !== null && after !== null ? (
                 <>
                   <dt className="text-muted">Balance now</dt>
@@ -84,7 +114,7 @@ async function PayContent({ params }: { params: Promise<{ id: string }> }) {
                 <input type="hidden" name="invoice_id" value={invoice.id} />
                 <input type="hidden" name="returnTo" value={back} />
                 <Button type="submit" variant="primary">
-                  Pay now {money(amount)}
+                  Pay now {money(toPay)}
                 </Button>
               </form>
               <form action={delayBill}>

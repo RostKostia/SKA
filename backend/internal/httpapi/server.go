@@ -92,6 +92,8 @@ func (s *Server) Handler() http.Handler {
 	route("POST /api/invoices/{id}/cancel", s.cancelInvoice)
 	route("POST /api/invoices/{id}/pay-bill", s.payBill)
 	route("POST /api/invoices/{id}/delay", s.delayBill)
+	route("GET /api/me/stars", s.getStars)
+	route("POST /api/me/stars/redeem", s.redeemStars)
 	route("GET /api/invoices/{id}/pdf", s.invoicePDF)
 	route("GET /api/invoices/{id}/form", s.invoiceForm)
 	route("POST /api/jinius/sync", s.syncJinius)

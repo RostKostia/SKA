@@ -44,6 +44,8 @@ type Invoice struct {
 	// JiniusAccount is the client id of the Jinius account it belongs to; "" for local invoices.
 	JiniusAccount string `json:"jinius_account,omitempty"`
 	JiniusError   string `json:"jinius_error,omitempty"`
+	// The stars paying it today earns (an open invoice), 0 once it is overdue.
+	StarsNow int64 `json:"stars_now"`
 }
 
 const invoiceSelect = `SELECT id::text, number, direction, counterparty_id::text, counterparty_name, coalesce(description, ''),
@@ -51,7 +53,8 @@ const invoiceSelect = `SELECT id::text, number, direction, counterparty_id::text
 	days_overdue, is_financed, source, source_text, payment_link_url, coalesce(pay_token, ''), sent_at, paid_at,
 	coalesce((SELECT j.jinius_status FROM invoices j WHERE j.id = invoice_overview.id), ''),
 	coalesce((SELECT j.jinius_error FROM invoices j WHERE j.id = invoice_overview.id), ''),
-	coalesce((SELECT j.jinius_account FROM invoices j WHERE j.id = invoice_overview.id), '')
+	coalesce((SELECT j.jinius_account FROM invoices j WHERE j.id = invoice_overview.id), ''),
+	kerdos_today()
 	FROM invoice_overview `
 
 type scanner interface{ Scan(dest ...any) error }
@@ -60,11 +63,15 @@ func scanInvoice(s scanner) (Invoice, error) {
 	var i Invoice
 	var srcText, link sql.NullString
 	var sent, paid sql.NullTime
+	var today time.Time
 	err := s.Scan(&i.ID, &i.Number, &i.Direction, &i.CounterpartyID, &i.CounterpartyName, &i.Description,
 		&i.AmountCents, &i.VATCents, &i.PaidCents, &i.OutstandingCents, &i.Currency, &i.IssueDate.Time, &i.DueDate.Time,
 		&i.Status, &i.DisplayStatus, &i.DaysOverdue, &i.IsFinanced, &i.Source, &srcText, &link, &i.PayToken, &sent, &paid,
-		&i.JiniusStatus, &i.JiniusError, &i.JiniusAccount)
+		&i.JiniusStatus, &i.JiniusError, &i.JiniusAccount, &today)
 	i.SourceText, i.PaymentLinkURL, i.SentAt, i.PaidAt = strPtr(srcText), strPtr(link), timePtr(sent), timePtr(paid)
+	if i.Status == "sent" && i.OutstandingCents > 0 {
+		i.StarsNow = starsFor(i.IssueDate.Time, i.DueDate.Time, today, i.AmountCents, i.OutstandingCents)
+	}
 	return i, err
 }
 

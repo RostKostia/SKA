@@ -13,6 +13,7 @@ import type {
   ImportStatus,
   Invoice,
   JiniusStatus,
+  Stars,
   Message,
   MyReminderSettings,
   MyReminders,
@@ -135,6 +136,8 @@ export function createHttpApi(opts: Options): ApiClient {
     getCounterpartyTax: (id) => call<CounterpartyTax>("GET", `/counterparties/${enc(id)}/tax`),
     findJiniusEmail: (id) => call<{ email: string; note: string }>("POST", `/counterparties/${enc(id)}/jinius-email`),
     saveCounterpartyTax: (id, input) => call<CounterpartyTax>("PUT", `/counterparties/${enc(id)}/tax`, { body: input }),
+    getStars: () => call<Stars>("GET", "/me/stars"),
+    redeemStars: (kind) => call<Stars>("POST", "/me/stars/redeem", { body: { kind } }),
     getJinius: () => call<JiniusStatus>("GET", "/me/jinius"),
     connectJinius: (input) => call<JiniusStatus>("PUT", "/me/jinius", { body: input }),
     disconnectJinius: async () => {

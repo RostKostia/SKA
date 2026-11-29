@@ -91,6 +91,43 @@ describe("main pages render against the API's answers", () => {
     expect(html).toContain("Sign in to Jinius"); // the Jinius form is behind this banner
   });
 
+  it("menu shows the user's stars", async () => {
+    const { fake, owner } = await import("./fakeBackend");
+    fake("GET /api/auth/status", { mode: "accounts", needs_setup: false, google: false, user: owner });
+    const { Shell } = await import("@/components/Shell");
+    let html: string;
+    try {
+      html = await render(await Shell({ children: null }));
+    } finally {
+      fake("GET /api/auth/status", { mode: "accounts", needs_setup: false, google: false, user: null });
+    }
+    expect(html).toContain("135");
+    expect(html).toContain("Stars you earn");
+    const text = html.replace(/<!-- -->/g, "");
+    expect(text).toContain("Invoice discount (5%)");
+    expect(text).toContain("Marketplace");
+    expect(text).toContain("Discount active");
+    expect(text).toContain("5% off your next bill, up to €50.00");
+  });
+
+  it("stars can be spent only from 100", async () => {
+    const { fake, owner } = await import("./fakeBackend");
+    fake("GET /api/auth/status", { mode: "accounts", needs_setup: false, google: false, user: owner });
+    fake("GET /api/me/stars", { balance: 35, discounts_ready: 0, to_redeem: 100, discount_percent: 5, discount_max_cents: 5000, next_discount: null, history: [] });
+    let html: string;
+    try {
+      const { Shell } = await import("@/components/Shell");
+      html = (await render(await Shell({ children: null }))).replace(/<!-- -->/g, "");
+    } finally {
+      fake("GET /api/auth/status", { mode: "accounts", needs_setup: false, google: false, user: null });
+      fake("GET /api/me/stars", { balance: 135, discounts_ready: 1, to_redeem: 100, discount_percent: 5, discount_max_cents: 5000, next_discount: { percent: 5, max_cents: 5000 }, history: [] });
+    }
+    expect(html).toContain("/ 100");
+    expect(html).toContain("Collect 65 more stars");
+    expect(html).not.toContain("Invoice discount");
+    expect(html).not.toContain(">Marketplace<");
+  });
+
   it("sign in", async () => {
     const { default: Page } = await import("@/app/(auth)/login/page");
     const html = await render(Page(noParams));

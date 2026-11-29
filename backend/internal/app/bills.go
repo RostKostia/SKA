@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/RostKostia/SKA/backend/internal/jinius"
 	"github.com/RostKostia/SKA/backend/internal/money"
@@ -13,17 +14,25 @@ import (
 
 // PayBillResult is what "Pay now" did.
 type PayBillResult struct {
-	Invoice      Invoice `json:"invoice"`
-	BalanceCents *int64  `json:"balance_cents"` // the balance after paying, when there is a bank account
-	Jinius       string  `json:"jinius"`        // what Jinius was told: "paid" (OneBank), "marked_paid", "" (not a Jinius invoice)
-	JiniusStatus string  `json:"jinius_status,omitempty"`
-	Warning      string  `json:"warning,omitempty"` // Jinius could not be told; the payment is still recorded
+	Invoice       Invoice `json:"invoice"`
+	BalanceCents  *int64  `json:"balance_cents"` // the balance after paying, when there is a bank account
+	Jinius        string  `json:"jinius"`        // what Jinius was told: "paid" (OneBank), "marked_paid", "" (not a Jinius invoice)
+	JiniusStatus  string  `json:"jinius_status,omitempty"`
+	Warning       string  `json:"warning,omitempty"` // Jinius could not be told; the payment is still recorded
+	Stars         int64   `json:"stars_earned"`      // what paying earned the user
+	DiscountCents int64   `json:"discount_cents"`    // what the user's star discount took off the bill
 }
 
-// Flow 4: we paid a bill. The evidence is the debit on our account or the Jinius reference.
-func (a *App) payOut(ctx context.Context, tx *sql.Tx, invoiceID string, amount int64, method, jiniusRef string, bankTx any) (string, error) {
-	return a.recordPayment(ctx, tx, paymentIn{InvoiceID: invoiceID, AmountCents: amount, Basis: "paid_out", Method: method,
-		ExternalID: jiniusRef, BankTxID: bankTx})
+// Flow 4: we paid a bill. The evidence is the debit on our account or the Jinius reference. A star
+// discount used on the bill is booked beside the cash as a payment of its own.
+func (a *App) payOut(ctx context.Context, tx *sql.Tx, userID, invoiceID string, cash int64, method, jiniusRef string, bankTx any, disc *starDiscount) (string, error) {
+	id, err := a.recordPayment(ctx, tx, paymentIn{InvoiceID: invoiceID, AmountCents: cash, Basis: "paid_out", Method: method,
+		ExternalID: jiniusRef, BankTxID: bankTx, UserID: userID})
+	if err != nil || disc == nil {
+		return id, err
+	}
+	_, err = a.recordPayment(ctx, tx, paymentIn{InvoiceID: invoiceID, AmountCents: disc.Cents, Basis: "star_discount", Method: "stars", StarRedemption: disc.ID})
+	return id, err
 }
 
 // PayBill pays the open amount of a payable: Jinius is told first (OneBank payment as the
@@ -48,6 +57,15 @@ func (a *App) PayBill(ctx context.Context, u User, id string) (PayBillResult, er
 	}
 	amount := inv.OutstandingCents
 	res := PayBillResult{}
+	// A star discount bought earlier takes its share off this bill; only the rest leaves the account.
+	disc, err := a.nextStarDiscount(ctx, a.DB, u.ID, amount)
+	if err != nil {
+		return res, err
+	}
+	cash := amount
+	if disc != nil {
+		cash -= disc.Cents
+	}
 
 	// Tell Jinius, for an invoice that came from Jinius.
 	var provider, external string
@@ -63,7 +81,13 @@ func (a *App) PayBill(ctx context.Context, u User, id string) (PayBillResult, er
 			jiniusRef = external
 		}
 	} else if provider == "jinius" && external != "" && a.Deliverer.Name() == "jinius" {
-		p, err := a.Deliverer.CreatePayment(ctx, external)
+		// OneBank pays the invoice in full, so a discounted bill goes to the supplier as "marked as paid"
+		// for the reduced amount, which they confirm.
+		var p jinius.Payment
+		err := errDiscounted
+		if disc == nil {
+			p, err = a.Deliverer.CreatePayment(ctx, external)
+		}
 		switch {
 		case err == nil && p.State != jinius.PaymentRejected:
 			res.Jinius, res.JiniusStatus, jiniusRef, method = "paid", string(p.State), external, "pay_by_bank"
@@ -73,7 +97,7 @@ func (a *App) PayBill(ctx context.Context, u User, id string) (PayBillResult, er
 				res.Warning = "Jinius was not told: " + errText(err, "payment rejected")
 				break
 			}
-			status, merr := mp.MarkAsPaid(ctx, external, amount, inv.DueDate.Time, inv.Number)
+			status, merr := mp.MarkAsPaid(ctx, external, cash, inv.DueDate.Time, inv.Number)
 			if merr != nil {
 				res.Warning = "Jinius was not told: " + merr.Error()
 				break
@@ -93,6 +117,16 @@ func (a *App) PayBill(ctx context.Context, u User, id string) (PayBillResult, er
 		if now.Status != "sent" || now.OutstandingCents != amount {
 			return conflict("not_open", "invoice "+inv.Number+" changed while paying it; open it again")
 		}
+		if disc != nil {
+			used, err := tx.ExecContext(ctx, `UPDATE star_redemptions SET status = 'used', invoice_id = $2, used_at = now() WHERE id = $1 AND status = 'available'`, disc.ID, id)
+			if err != nil {
+				return err
+			}
+			if n, _ := used.RowsAffected(); n != 1 {
+				return conflict("discount_used", "your star discount was already used; open the bill again")
+			}
+			res.DiscountCents = disc.Cents
+		}
 		// The money leaves the primary account (the sample account in the demo).
 		var bankTx any
 		var acct string
@@ -104,11 +138,11 @@ func (a *App) PayBill(ctx context.Context, u User, id string) (PayBillResult, er
 					amount_cents, description, counterparty_name, category)
 				VALUES ($1, $2, kerdos_today(), 'debit', $3, $4, $5,
 					coalesce((SELECT default_category FROM counterparties WHERE id = $6), 'Supplies')) RETURNING id::text`,
-				acct, "sim-out-"+id, -amount, inv.Number+" "+inv.CounterpartyName, inv.CounterpartyName, inv.CounterpartyID).Scan(&txID); err != nil {
+				acct, "sim-out-"+id, -cash, inv.Number+" "+inv.CounterpartyName, inv.CounterpartyName, inv.CounterpartyID).Scan(&txID); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO balance_snapshots (bank_account_id, available_cents, current_cents, source)
-				SELECT bank_account_id, available_cents - $1, current_cents - $1, 'mock' FROM current_balance`, amount); err != nil {
+				SELECT bank_account_id, available_cents - $1, current_cents - $1, 'mock' FROM current_balance`, cash); err != nil {
 				return err
 			}
 			bankTx = txID
@@ -119,7 +153,8 @@ func (a *App) PayBill(ctx context.Context, u User, id string) (PayBillResult, er
 		default:
 			return err
 		}
-		if _, err := a.payOut(ctx, tx, id, amount, method, jiniusRef, bankTx); err != nil {
+		payID, err := a.payOut(ctx, tx, u.ID, id, cash, method, jiniusRef, bankTx, disc)
+		if err != nil {
 			return err
 		}
 		if res.JiniusStatus != "" && res.Jinius != "mock" {
@@ -127,8 +162,18 @@ func (a *App) PayBill(ctx context.Context, u User, id string) (PayBillResult, er
 				return err
 			}
 		}
-		a.audit(ctx, tx, u.ID, "bill.paid", "invoice", id, map[string]any{"amount_cents": amount, "jinius": res.Jinius, "warning": res.Warning})
-		_, err = a.addChat(ctx, tx, "", "assistant", "Paid "+money.Format(amount)+" to "+inv.CounterpartyName+" for "+inv.Number+".", "", nil, nil)
+		if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(stars), 0) FROM star_ledger WHERE payment_id = $1`, payID).Scan(&res.Stars); err != nil {
+			return err
+		}
+		a.audit(ctx, tx, u.ID, "bill.paid", "invoice", id, map[string]any{"amount_cents": amount, "jinius": res.Jinius, "warning": res.Warning, "stars": res.Stars})
+		text := "Paid " + money.Format(cash) + " to " + inv.CounterpartyName + " for " + inv.Number + "."
+		if res.DiscountCents > 0 {
+			text += " Your stars saved " + money.Format(res.DiscountCents) + "."
+		}
+		if res.Stars > 0 {
+			text += fmt.Sprintf(" You earned %d ★.", res.Stars)
+		}
+		_, err = a.addChat(ctx, tx, "", "assistant", text, "", nil, nil)
 		return err
 	})
 	if err != nil {

@@ -12,6 +12,7 @@ import { apiErrorView } from "./ErrorPanel";
 import { FlashBanner } from "./FlashBanner";
 import { MobileNav } from "./MobileNav";
 import { NavLinks } from "./NavLinks";
+import { StarMenu } from "./StarMenu";
 import { ThemeToggle } from "./ThemeToggle";
 import { Button } from "./ui/Button";
 
@@ -32,11 +33,11 @@ export async function Shell({ children }: { children: ReactNode }) {
   let data;
   try {
     const api = getApi();
-    data = await Promise.all([api.getAuthStatus(), api.getDashboard()]);
+    data = await Promise.all([api.getAuthStatus(), api.getDashboard(), api.getStars()]);
   } catch (error) {
     return <main className="grid min-h-screen place-items-center p-6">{apiErrorView(error)}</main>;
   }
-  const [status, dashboard] = data;
+  const [status, dashboard, stars] = data;
   const user = status.user;
   if (!user) redirect(SIGN_IN_HREF);
   const owner = user.role === "admin";
@@ -53,6 +54,7 @@ export async function Shell({ children }: { children: ReactNode }) {
         </nav>
         <ThemeToggle serverTheme={theme} className="w-fit" />
         <div className="grid gap-1">
+          <StarMenu stars={stars} />
           <Link
             href={ACCOUNT_HREF}
             className="flex items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-surface-raised"
