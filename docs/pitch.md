@@ -33,7 +33,7 @@ Read at a calm pace, about 130 words a minute. Brackets are stage directions, no
 
 ### 3. Solution (0:25), Sasha
 
-> Kerdos is an AI assistant inside your bank's app. You type one sentence. Kerdos creates the invoice, sends it with a payment link, and keeps reminding the client, politely and then firmly, until they pay. Here it is in the real app.
+> Kerdos is an invoicing and collections service built into your bank's app. You type one sentence, and AI turns it into an invoice. Kerdos sends it with a payment link and keeps reminding the client, politely and then firmly, until they pay. Here it is in the real app.
 
 ### 4. Demo video (1:10), Artem
 
