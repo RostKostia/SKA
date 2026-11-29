@@ -68,7 +68,7 @@ async function PayContent({ params }: { params: Promise<{ id: string }> }) {
               <dd className="text-right text-lg font-semibold tabular-nums">{money(amount)}</dd>
               {discount > 0 && next ? (
                 <>
-                  <dt className="text-muted">Star discount ({next.percent}%, up to {money(next.max_cents)})</dt>
+                  <dt className="text-muted">Star discount ({next.percent}%)</dt>
                   <dd className="text-right tabular-nums text-success">−{money(discount)}</dd>
                   <dt className="text-muted">You pay</dt>
                   <dd className="text-right text-lg font-semibold tabular-nums">{money(toPay)}</dd>

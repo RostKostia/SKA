@@ -197,7 +197,10 @@ func TestWordingIsValidatedEscapedAndPreviewed(t *testing.T) {
 		t.Fatalf("templates: %+v, %v", list, err)
 	}
 
-	p := a.PreviewReminder("<b>Hi</b> {{customerName}}", "<script>alert(1)</script> {{nope}}")
+	p, err := a.PreviewReminder(ctx, "<b>Hi</b> {{customerName}}", "<script>alert(1)</script> {{nope}}")
+	if err != nil || !strings.Contains(p.Body, "Kind regards,") || !strings.Contains(p.HTMLBody, "Kind regards,") {
+		t.Fatalf("the preview should end with the company signature: %+v, %v", p, err)
+	}
 	if !strings.Contains(p.Subject, "Maria Savva") || strings.Contains(p.HTMLSubject, "<b>") || strings.Contains(p.HTMLBody, "<script>") {
 		t.Errorf("preview must fill the sample values and escape HTML: %+v", p)
 	}

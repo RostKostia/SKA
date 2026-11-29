@@ -565,6 +565,6 @@ export async function redeemStars(data: FormData) {
     const st = await getApi().redeemStars(kind);
     return kind === "transfer"
       ? `${before} stars are on their way to the Jinius marketplace. Balance now ${st.balance}.`
-      : `${st.discount_percent}% off your next bill (up to ${formatMoney(st.discount_max_cents, "EUR")}) is ready. Balance now ${st.balance} stars.`;
+      : `${st.discount_percent}% off your next bill is ready. Balance now ${st.balance} stars.`;
   });
 }

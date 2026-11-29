@@ -67,7 +67,11 @@ func (s *Server) previewReminder(w http.ResponseWriter, r *http.Request, _ app.U
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, s.App.PreviewReminder(in.Subject, in.Body))
+	preview, err := s.App.PreviewReminder(r.Context(), in.Subject, in.Body)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, preview)
 	return nil
 }
 

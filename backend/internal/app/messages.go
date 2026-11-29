@@ -142,7 +142,9 @@ func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, e
 		WHERE kind = $1 AND coalesce(tone, '') = $2 AND enabled AND language IN ($3, 'en')
 		ORDER BY (language = $3) DESC LIMIT 1`, s.Kind, s.Tone, lang).Scan(&tplID, &subject, &body)
 	if errors.Is(err, sql.ErrNoRows) {
-		subject, body = "Invoice {invoice_number}", "Hi {client_name}, invoice {invoice_number} for {amount} is due on {due_date}. {payment_link}"
+		subject = "Payment reminder: invoice {invoice_number} due on {due_date}"
+		body = "Dear {client_name},\n\nThis is a courtesy reminder that invoice {invoice_number} is due for payment on {due_date}.\n\n" +
+			"Invoice: {invoice_number}\nAmount due: {amount}\nDue date: {due_date}\n\nIf you have already arranged payment, please disregard this message."
 	} else if err != nil {
 		return "", err
 	}
@@ -169,13 +171,20 @@ func (a *App) queueMessage(ctx context.Context, q querier, s msgSpec) (string, e
 			if stars, err := a.starsOffered(ctx, q, s.InvoiceID); err != nil {
 				return "", err
 			} else if stars > 0 {
-				body += fmt.Sprintf("\n\nPay today and earn %d ★.", stars)
+				body += fmt.Sprintf("\n\nPaying today earns you %d stars.", stars)
 			}
 		}
-		// Every reminder says how to stop them.
-		if optToken != "" {
-			body += "\n\nDon't want these reminders? Opt out: " + a.PublicURL + "/unsubscribe/" + optToken
+	}
+	// Every email to a client is signed with the company's details, and a reminder says how to stop them.
+	if s.Kind != "owner_summary" && s.Kind != "budget" {
+		sig, err := a.companySignature(ctx, q)
+		if err != nil {
+			return "", err
 		}
+		body += "\n\n" + sig.text()
+	}
+	if reminder && optToken != "" {
+		body += "\n\n--\nTo stop receiving payment reminders from us, opt out here: " + a.PublicURL + "/unsubscribe/" + optToken
 	}
 	var seq, tone any
 	if s.Kind == "overdue" {
@@ -395,4 +404,42 @@ func (a *App) Run(ctx context.Context, every time.Duration) {
 		case <-a.kick:
 		}
 	}
+}
+
+// signature is the company's details under "Kind regards," in an email to a client. Anything the
+// company hasn't filled in is left out.
+type signature struct{ Name, Legal, Address, Postcode, City, Email, Phone, VAT string }
+
+func (s signature) text() string {
+	lines := []string{"Kind regards,", s.Name}
+	if s.Legal != "" && s.Legal != s.Name {
+		lines = append(lines, s.Legal)
+	}
+	var place []string
+	for _, part := range []string{s.Address, strings.TrimSpace(s.Postcode + " " + s.City)} {
+		if part != "" {
+			place = append(place, part)
+		}
+	}
+	if len(place) > 0 {
+		lines = append(lines, strings.Join(place, ", "))
+	}
+	for _, f := range [][2]string{{"Email", s.Email}, {"Phone", s.Phone}, {"VAT no.", s.VAT}} {
+		if f[1] != "" {
+			lines = append(lines, f[0]+": "+f[1])
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// companySignature is the company's details for the end of an email to a client.
+func (a *App) companySignature(ctx context.Context, q querier) (signature, error) {
+	var s signature
+	err := q.QueryRowContext(ctx, `SELECT name, coalesce(legal_name, ''), coalesce(address, ''), coalesce(postcode, ''), coalesce(city, ''),
+			coalesce(email, ''), coalesce(phone, ''), coalesce(vat_number, '') FROM company`).
+		Scan(&s.Name, &s.Legal, &s.Address, &s.Postcode, &s.City, &s.Email, &s.Phone, &s.VAT)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, nil
+	}
+	return s, err
 }

@@ -179,7 +179,7 @@ func TestDemoStory(t *testing.T) {
 	if skip.Forecast.Headline != "In 9 days you'll be €800 negative." {
 		t.Errorf("headline after skip %q", skip.Forecast.Headline)
 	}
-	if got := mailer.to("andreas@example.com"); len(got) != 1 || !strings.Contains(got[0].Subject, "overdue") {
+	if got := mailer.to("andreas@example.com"); len(got) != 1 || !strings.Contains(strings.ToLower(got[0].Subject), "overdue") {
 		t.Errorf("Andreas's email: %+v", got)
 	}
 	lastMsg := skip.Messages[len(skip.Messages)-1]
@@ -187,7 +187,7 @@ func TestDemoStory(t *testing.T) {
 		t.Errorf("warning message %q", lastMsg.Text)
 	}
 
-	// A manual reminder for Elena (not due yet: a friendly nudge), then a second one is refused.
+	// A manual reminder for Elena (not due yet: a courtesy reminder), then a second one is refused.
 	var debtors struct{ Debtors []app.Debtor }
 	c.do("GET", "/api/debtors", nil, 200, &debtors)
 	var elenaInv string

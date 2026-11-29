@@ -65,7 +65,7 @@ func TestPayingAnInvoiceEarnsTheReceiverStars(t *testing.T) {
 		Body string `json:"body"`
 	}
 	b.call("POST", "/api/invoices/"+member.id+"/remind", nil, 201, &msg)
-	if want := fmt.Sprintf("Pay today and earn %d ★.", inv.StarsNow); !strings.Contains(msg.Body, want) {
+	if want := fmt.Sprintf("Paying today earns you %d stars.", inv.StarsNow); !strings.Contains(msg.Body, want) {
 		t.Errorf("the reminder should say %q, got:\n%s", want, msg.Body)
 	}
 
@@ -202,5 +202,38 @@ func TestStarDiscountOnTheNextBill(t *testing.T) {
 	}
 	if code := errCode(t, b, "POST", "/api/me/stars/redeem", map[string]string{"kind": "transfer"}, 409); code != "not_enough_stars" {
 		t.Errorf("transferring again with nothing left: %q", code)
+	}
+}
+
+// An invoice earns at most 90 stars in total: what an earlier payment on it already earned counts.
+func TestStarsCapIsSharedAcrossAnInvoice(t *testing.T) {
+	b, _, db := newDevServer(t)
+	var bill, user, other string
+	if err := db.QueryRow(`SELECT id::text FROM invoices WHERE direction = 'payable' AND description = 'Studio rent'`).Scan(&bill); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT id::text FROM users ORDER BY created_at LIMIT 1`).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT id::text FROM payments LIMIT 1`).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	// 70 stars already earned on this bill (by an earlier part-payment), so only 20 are left to earn.
+	if _, err := db.Exec(`INSERT INTO star_ledger (user_id, kind, stars, payment_id, invoice_id) VALUES ($1, 'earned', 70, $2, $3)`, user, other, bill); err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		Stars int64 `json:"stars_earned"`
+	}
+	b.call("POST", "/api/invoices/"+bill+"/pay-bill", nil, 200, &res)
+	if res.Stars != 20 {
+		t.Fatalf("the bill had 20 stars left under its cap, paying earned %d", res.Stars)
+	}
+	var total int64
+	if err := db.QueryRow(`SELECT sum(stars) FROM star_ledger WHERE invoice_id = $1 AND kind = 'earned'`, bill).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != 90 {
+		t.Errorf("stars earned on the bill in total: %d, want 90", total)
 	}
 }
