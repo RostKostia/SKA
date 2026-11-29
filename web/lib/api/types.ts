@@ -109,6 +109,7 @@ export type NewInvoice = {
   counterparty_name?: string;
   lines: NewInvoiceLine[];
   exemption_reason?: string;
+  due_date?: string; // YYYY-MM-DD; empty means the payment terms from today
   email?: string;
 };
 

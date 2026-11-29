@@ -43,6 +43,7 @@ type paymentIn struct {
 	BankTxID       any    // the simulated bank movement, mock bank only
 	UserID         string // who paid, for a bill: they earn the stars
 	StarRedemption string // the used discount a star_discount payment books
+	StarsOn        int64  // what the stars are worked out on, when that is more than the amount (cash plus a star discount)
 }
 
 // recordPayment is the only place that inserts a payment.
@@ -54,7 +55,11 @@ func (a *App) recordPayment(ctx context.Context, tx *sql.Tx, in paymentIn) (stri
 	if err != nil || in.Basis == "star_discount" { // a discount earns nothing: the cash payment already did
 		return id, err
 	}
-	return id, a.awardStars(ctx, tx, in.InvoiceID, id, in.UserID, in.AmountCents)
+	paid := in.AmountCents
+	if in.StarsOn > 0 {
+		paid = in.StarsOn
+	}
+	return id, a.awardStars(ctx, tx, in.InvoiceID, id, in.UserID, paid)
 }
 
 // Flow 1.

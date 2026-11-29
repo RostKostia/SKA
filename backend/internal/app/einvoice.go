@@ -355,7 +355,7 @@ func (a *App) loadEinvoice(ctx context.Context, q querier, id string, withPDF bo
 		status = "Draft"
 	}
 	terms := []string{
-		fmt.Sprintf("Payment is due within %d days of the invoice date, by %s.", co.terms, fmtDay(inv.DueDate.Time)),
+		fmt.Sprintf("Payment is due within %d days of the invoice date, by %s.", int(inv.DueDate.Sub(inv.IssueDate.Time).Hours()/24), fmtDay(inv.DueDate.Time)),
 		"Please quote the invoice number " + inv.Number + " with your payment.",
 		"Amounts are in " + inv.Currency + ". VAT is calculated per line and rounded to the cent.",
 	}

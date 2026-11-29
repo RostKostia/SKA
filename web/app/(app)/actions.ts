@@ -537,6 +537,7 @@ export async function createInvoice(data: FormData) {
       counterparty_name: text(data, "counterparty_name") || undefined,
       lines: JSON.parse(text(data, "lines") || "[]"),
       exemption_reason: text(data, "exemption_reason") || undefined,
+      due_date: text(data, "due_date") || undefined,
       email: text(data, "email") || undefined,
     });
     id = sent.id;

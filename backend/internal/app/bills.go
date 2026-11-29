@@ -26,8 +26,13 @@ type PayBillResult struct {
 // Flow 4: we paid a bill. The evidence is the debit on our account or the Jinius reference. A star
 // discount used on the bill is booked beside the cash as a payment of its own.
 func (a *App) payOut(ctx context.Context, tx *sql.Tx, userID, invoiceID string, cash int64, method, jiniusRef string, bankTx any, disc *starDiscount) (string, error) {
+	// The stars count the whole bill, the part the discount covers included.
+	worth := cash
+	if disc != nil {
+		worth += disc.Cents
+	}
 	id, err := a.recordPayment(ctx, tx, paymentIn{InvoiceID: invoiceID, AmountCents: cash, Basis: "paid_out", Method: method,
-		ExternalID: jiniusRef, BankTxID: bankTx, UserID: userID})
+		ExternalID: jiniusRef, BankTxID: bankTx, UserID: userID, StarsOn: worth})
 	if err != nil || disc == nil {
 		return id, err
 	}

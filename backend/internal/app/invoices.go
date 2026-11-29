@@ -183,6 +183,8 @@ type NewInvoice struct {
 	// CounterpartyName is used when there is no counterparty_id: an existing client of that name,
 	// or a new one.
 	CounterpartyName string `json:"counterparty_name,omitempty"`
+	// DueDate (YYYY-MM-DD) is when payment is due; empty means the company's payment terms from today.
+	DueDate string `json:"due_date,omitempty"`
 }
 
 // SentInvoice is an invoice that was just sent, with what happened to its email copy.
@@ -234,7 +236,21 @@ func (a *App) CreateInvoice(ctx context.Context, u User, in NewInvoice) (SentInv
 	if len(in.ExemptionReason) > 250 {
 		return SentInvoice{}, badRequest("bad_exemption_reason", "the VAT exemption reason is at most 250 characters")
 	}
-	return a.createAndSendWith(ctx, u, in.CounterpartyID, in.Lines, "manual", "", strings.TrimSpace(in.ExemptionReason))
+	due := strings.TrimSpace(in.DueDate)
+	if due != "" {
+		day, err := time.Parse("2006-01-02", due)
+		if err != nil {
+			return SentInvoice{}, badRequest("bad_due_date", "the due date must be a date, like 2026-12-31")
+		}
+		var today time.Time
+		if err := a.DB.QueryRowContext(ctx, `SELECT kerdos_today()`).Scan(&today); err != nil {
+			return SentInvoice{}, err
+		}
+		if day.Before(today) {
+			return SentInvoice{}, badRequest("bad_due_date", "the due date can't be before today")
+		}
+	}
+	return a.createAndSendWith(ctx, u, in.CounterpartyID, in.Lines, "manual", "", strings.TrimSpace(in.ExemptionReason), due)
 }
 
 // requireJiniusWhenLive: once live, an invoice needs the real Jinius (never the mock).
@@ -249,10 +265,10 @@ func (a *App) requireJiniusWhenLive(ctx context.Context) error {
 // invoicing) and sends the email copy. If delivery fails the invoice stays a draft and the
 // error says why. The email's real outcome is in SentInvoice.Email.
 func (a *App) createAndSend(ctx context.Context, u User, counterpartyID string, lines []parse.Line, source, sourceText string) (SentInvoice, error) {
-	return a.createAndSendWith(ctx, u, counterpartyID, lines, source, sourceText, "")
+	return a.createAndSendWith(ctx, u, counterpartyID, lines, source, sourceText, "", "")
 }
 
-func (a *App) createAndSendWith(ctx context.Context, u User, counterpartyID string, lines []parse.Line, source, sourceText, exemptionReason string) (SentInvoice, error) {
+func (a *App) createAndSendWith(ctx context.Context, u User, counterpartyID string, lines []parse.Line, source, sourceText, exemptionReason, dueDate string) (SentInvoice, error) {
 	if err := a.requireJiniusWhenLive(ctx); err != nil {
 		return SentInvoice{}, err
 	}
@@ -270,8 +286,8 @@ func (a *App) createAndSendWith(ctx context.Context, u User, counterpartyID stri
 		if err := tx.QueryRowContext(ctx, `INSERT INTO invoices (number, direction, counterparty_id, description, amount_cents,
 				issue_date, due_date, status, source, source_text, created_by)
 			VALUES (next_invoice_number(extract(year FROM kerdos_today())::smallint), 'receivable', $1, $2, 1,
-				kerdos_today(), kerdos_today() + $3::int, 'draft', $4, $5, $6)
-			RETURNING id::text`, counterpartyID, desc, terms, source, nullable(sourceText), nullable(u.ID)).Scan(&id); err != nil {
+				kerdos_today(), coalesce(nullif($7, '')::date, kerdos_today() + $3::int), 'draft', $4, $5, $6)
+			RETURNING id::text`, counterpartyID, desc, terms, source, nullable(sourceText), nullable(u.ID), dueDate).Scan(&id); err != nil {
 			if sqlState(err) == "23503" {
 				return notFound("counterparty")
 			}

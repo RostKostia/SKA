@@ -167,13 +167,22 @@ func TestStarDiscountOnTheNextBill(t *testing.T) {
 	if err := db.QueryRow(`SELECT id::text, amount_cents FROM invoices WHERE direction = 'payable' AND description = 'Studio rent'`).Scan(&bill, &amount); err != nil {
 		t.Fatal(err)
 	}
+	var offered struct {
+		StarsNow int64 `json:"stars_now"`
+	}
+	b.call("GET", "/api/invoices/"+bill, nil, 200, &offered)
 	var res struct {
 		Discount int64 `json:"discount_cents"`
+		Stars    int64 `json:"stars_earned"`
 		Invoice  struct {
 			Status string `json:"status"`
 		} `json:"invoice"`
 	}
 	b.call("POST", "/api/invoices/"+bill+"/pay-bill", nil, 200, &res)
+	// The stars count the whole bill, the discounted part too: the cash alone would give fewer.
+	if res.Stars != offered.StarsNow || res.Stars != amount*50/100000 {
+		t.Errorf("a discounted bill earned %d stars, it offered %d and %d is its worth", res.Stars, offered.StarsNow, amount*50/100000)
+	}
 	if want := min(amount*5/100, int64(5000)); res.Discount != want || res.Discount != 5000 || res.Invoice.Status != "paid" {
 		t.Fatalf("the discounted bill: %+v (amount %d)", res, amount)
 	}

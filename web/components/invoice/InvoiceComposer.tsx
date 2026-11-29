@@ -47,6 +47,11 @@ export function InvoiceComposer({ clients, defaultCode = "NineteenPercent" }: { 
           <dd className="text-right text-[#6b6b6b]">next serial, e.g. KRD-{new Date().getFullYear()}-0001</dd>
           <dt className="font-bold">Invoice Date</dt>
           <dd className="text-right">today</dd>
+          <dt className="font-bold">Due Date</dt>
+          <dd className="grid justify-items-end gap-1">
+            <input type="date" name="due_date" aria-label="Due date" className={`${cell} w-auto text-right`} />
+            <span className="text-xs text-[#6b6b6b]">Empty: your payment terms</span>
+          </dd>
         </dl>
       </header>
       <hr className="my-6 h-[3px] border-0 bg-[#ccc]" />
