@@ -55,6 +55,7 @@ type Config struct {
 	JiniusIssuerTIC    string        // JINIUS_ISSUER_TIC
 	JiniusIssuerReg    string        // JINIUS_ISSUER_REG
 	JiniusSyncInterval time.Duration // KERDOS_JINIUS_SYNC_INTERVAL: push unsent invoices and pull statuses, default 15m
+	PayLinkURL         string        // KERDOS_PAY_LINK_URL: how pay links look in emails, default https://pay.kerdos.cy; "off" uses KERDOS_PUBLIC_URL
 	MockPayments       bool          // KERDOS_MOCK_PAYMENTS: TEMPORARY "Pay now" on every invoice with made-up results, default 1
 	TokenKey           string        // KERDOS_TOKEN_KEY: 32 random bytes in base64, encrypts stored Google tokens and Jinius client secrets. Empty: no Sheets export and no Jinius connection
 }
@@ -103,6 +104,7 @@ func Load() Config {
 		JiniusIssuerReg:     strings.TrimSpace(get("JINIUS_ISSUER_REG", "")),
 		JiniusSyncInterval:  duration("KERDOS_JINIUS_SYNC_INTERVAL", 15*time.Minute),
 		MockPayments:        get("KERDOS_MOCK_PAYMENTS", "1") == "1",
+		PayLinkURL:          strings.TrimRight(get("KERDOS_PAY_LINK_URL", "https://pay.kerdos.cy"), "/"),
 		TokenKey:            get("KERDOS_TOKEN_KEY", ""),
 	}
 }

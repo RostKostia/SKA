@@ -183,7 +183,7 @@ func (a *App) Pay(ctx context.Context, token string) (PublicInvoice, error) {
 	if processing {
 		return PublicInvoice{}, conflict("payment_processing", "a payment for this invoice is already being processed")
 	}
-	if a.Deliverer.Name() == "jinius" {
+	if a.Deliverer.Name() == "jinius" && !a.MockPayments {
 		// With the real Jinius the client pays the e-invoice inside Jinius (OneBank), as its
 		// recipient; Kerdos, the issuer, can't pay it on their behalf.
 		var iban string
@@ -197,7 +197,12 @@ func (a *App) Pay(ctx context.Context, token string) (PublicInvoice, error) {
 	if external == "" {
 		external = id
 	}
-	p, err := a.Deliverer.CreatePayment(ctx, external)
+	var payer jinius.Client = a.Deliverer
+	if a.MockPayments {
+		// TEMPORARY (KERDOS_MOCK_PAYMENTS): the pay page's "Pay" completes at once, without Jinius.
+		payer, external = jinius.Mock{PublicURL: a.PublicURL}, "mock-"+id
+	}
+	p, err := payer.CreatePayment(ctx, external)
 	if err != nil {
 		return PublicInvoice{}, fmt.Errorf("start the Jinius payment: %w", err)
 	}
@@ -427,7 +432,8 @@ func (a *App) DecidePaymentDeclaration(ctx context.Context, u User, id string, a
 // invoices changed.
 func (a *App) SyncJiniusInvoices(ctx context.Context) (int, error) {
 	rows, err := a.DB.QueryContext(ctx, `SELECT id::text, external_id FROM invoices
-		WHERE direction = 'receivable' AND status = 'sent' AND provider = $1 AND external_id IS NOT NULL`, a.Deliverer.Name())
+		WHERE direction = 'receivable' AND status = 'sent' AND provider = $1 AND external_id IS NOT NULL
+		  AND coalesce(jinius_account, '') IN ('', $2)`, a.Deliverer.Name(), a.jiniusAccount(ctx))
 	if err != nil {
 		return 0, err
 	}

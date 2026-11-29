@@ -8,12 +8,13 @@ import (
 	"github.com/RostKostia/SKA/backend/internal/jinius"
 )
 
-// JiniusSwitch issues invoices with the Jinius account connected on the Account page (the
-// owner's first, else any connected member's). With none connected it falls back to the mock, so
-// the app keeps working; connecting an account switches it to the real Jinius without a restart.
+// JiniusSwitch issues invoices with the Jinius account connected on the Account page (the most
+// recently connected one), else with the keys in .env (Env), else the mock. Connecting another
+// account switches to it without a restart.
 type JiniusSwitch struct {
 	App  *App
 	Mock jinius.Mock
+	Env  *jinius.HTTP // JINIUS_CLIENT_ID / JINIUS_CLIENT_SECRET; nil when unset
 
 	mu       sync.Mutex
 	checked  time.Time
@@ -37,17 +38,17 @@ func (s *JiniusSwitch) current(ctx context.Context) *jinius.HTTP {
 	}
 	s.checked = time.Now()
 	var userID string
-	err := s.App.DB.QueryRowContext(ctx, `SELECT j.user_id::text FROM jinius_connections j JOIN users u ON u.id = j.user_id
-		ORDER BY (u.role = 'admin') DESC, (j.status = 'connected') DESC, j.connected_at LIMIT 1`).Scan(&userID)
+	err := s.App.DB.QueryRowContext(ctx, `SELECT user_id::text FROM jinius_connections
+		ORDER BY (status = 'connected') DESC, connected_at DESC LIMIT 1`).Scan(&userID)
 	if err != nil {
-		s.real = nil
-		return nil
+		s.real, s.userID = s.Env, ""
+		return s.Env
 	}
 	entry, err := s.App.jiniusEntry(ctx, userID)
 	if err != nil {
-		s.App.Log.Warn("Jinius connection not usable, using the mock", "err", err)
-		s.real = nil
-		return nil
+		s.App.Log.Warn("Jinius connection not usable, using the .env keys or the mock", "err", err)
+		s.real, s.userID = s.Env, ""
+		return s.Env
 	}
 	src := entry.source
 	if s.real == nil || s.userID != userID || s.clientID != src.ClientID || s.secret != entry.secret {
@@ -63,6 +64,14 @@ func (s *JiniusSwitch) Forget() {
 	s.mu.Lock()
 	s.checked = time.Time{}
 	s.mu.Unlock()
+}
+
+// Account is the client id of the Jinius account in use, "" with the mock.
+func (s *JiniusSwitch) Account(ctx context.Context) string {
+	if c := s.current(ctx); c != nil {
+		return c.Tokens.ClientID
+	}
+	return ""
 }
 
 func (s *JiniusSwitch) ctx() (context.Context, context.CancelFunc) {
@@ -168,4 +177,35 @@ func (s *JiniusSwitch) MarkAsPaid(ctx context.Context, id string, amount int64, 
 		return c.MarkAsPaid(ctx, id, amount, on, ref)
 	}
 	return "", nil
+}
+
+// jiniusAccount is the client id of the Jinius account in use ("" with the mock).
+func (a *App) jiniusAccount(ctx context.Context) string {
+	switch d := a.Deliverer.(type) {
+	case *JiniusSwitch:
+		return d.Account(ctx)
+	case *jinius.HTTP:
+		return d.Tokens.ClientID
+	}
+	return ""
+}
+
+// afterJiniusAccountChange loads the new account's company details and invoices, in the
+// background, so the app shows the new account's data at once.
+func (a *App) afterJiniusAccountChange(u User) {
+	if !a.SyncOnAccountChange {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := a.SyncJiniusCompany(ctx); err != nil {
+			a.Log.Warn("company details from the new Jinius account", "err", err)
+		}
+		if res, err := a.ImportFromJinius(ctx, u); err != nil {
+			a.Log.Warn("import from the new Jinius account", "err", err)
+		} else {
+			a.Log.Info("imported from the new Jinius account", "imported", res.Imported, "existing", res.Existing, "errors", res.Errors)
+		}
+	}()
 }

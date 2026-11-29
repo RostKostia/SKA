@@ -587,6 +587,24 @@ func (c *HTTP) Self(ctx context.Context) (Party, error) {
 			self = mergeParty(mergeParty(self, ids), p)
 		}
 	}
+	if idCount(self) < 2 {
+		// The recipient of an invoice we received is us.
+		var list documentList
+		if err := c.do(ctx, http.MethodGet, "/v3/invoices/payable?page=1&pageSize=1", nil, "", &list); err == nil && len(list.Documents) > 0 {
+			d := list.Documents[0]
+			p := Party{VATNumber: d.RecipientVatNumber, TaxID: d.RecipientTaxIdNumber, RegNumber: d.RecipientCompanyRegistrationNumber}
+			if le := d.RecipientLegalEntityDetails; le != nil {
+				p.Name, p.Address, p.City, p.Postcode, p.Country, p.CountryCode = le.RegisteredBusinessName, le.RegisteredAddress,
+					le.RegisteredAddressCity, le.RegisteredAddressPostalCode, le.RegisteredCountry, le.RegisteredCountryCode
+			}
+			if idCount(p) >= 1 {
+				if found, err := c.LookupParty(ctx, p); err == nil {
+					p = mergeParty(found, p) // Jinius's register first
+				}
+			}
+			self = mergeParty(mergeParty(self, ids), p)
+		}
+	}
 	self = mergeParty(self, ids)
 	if idCount(self) < 2 {
 		return Party{}, errors.New("Jinius did not say which company this account belongs to: set two of JINIUS_ISSUER_VAT, JINIUS_ISSUER_TIC and JINIUS_ISSUER_REG (as registered on Jinius)")
