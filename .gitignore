@@ -20,3 +20,9 @@ build/
 
 # Browser-check screenshots from local verification
 .playwright-mcp/
+
+# AI-assistant exports, bundles and snapshots: not part of the project
+Claude outputs/
+*.bundle
+*.tgz
+*.tar.gz

@@ -1,6 +1,0 @@
-Invoice,Client or supplier,Date,Amount,Method,Reference
-KRD-2026-0004,,28/11/2026,999.00,bank transfer,
-NOPE-123,,28/11/2026,10.00,cash,
-KRD-2026-0001,,28/11/2026,10.00,cash,
-KRD-2026-0005,,30/12/2026,10.00,card,
-RENT-2026-12,,01/01/2026,100.00,bank transfer,
