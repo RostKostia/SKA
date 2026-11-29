@@ -1,6 +1,9 @@
 package httpapi_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestReminderRoutes(t *testing.T) {
 	b, _, db := newDevServer(t)
@@ -53,7 +56,7 @@ func TestReminderRoutes(t *testing.T) {
 		Unknown  []string `json:"unknown_placeholders"`
 	}
 	b.call("POST", "/api/reminders/preview", map[string]string{"subject": "s", "body": "<i>{{nope}}</i>"}, 200, &prev)
-	if prev.HTMLBody != "&lt;i&gt;{{nope}}&lt;/i&gt;" || len(prev.Unknown) != 1 {
+	if !strings.HasPrefix(prev.HTMLBody, "&lt;i&gt;{{nope}}&lt;/i&gt;\n\nKind regards,\n") || len(prev.Unknown) != 1 {
 		t.Errorf("preview: %+v", prev)
 	}
 

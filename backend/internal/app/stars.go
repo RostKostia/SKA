@@ -15,6 +15,7 @@ import (
 const (
 	starMinInvoiceCents = 10000 // an invoice must be bigger than this (€100) to earn stars
 	starCentsPerStar    = 1000  // at the full rate, 1 star per €10 paid (2 per €20)
+	starMaxPerInvoice   = 90    // however big the invoice, one earns at most this many stars
 )
 
 // The share of that rate paid in each half of the invoice's life.
@@ -34,7 +35,7 @@ func starsFor(issue, due, today time.Time, invoiceCents, paidCents int64) int64 
 	if elapsed*2 < window {
 		percent = starFirstHalfPercent
 	}
-	return paidCents * percent / (100 * starCentsPerStar)
+	return min(paidCents*percent/(100*starCentsPerStar), starMaxPerInvoice)
 }
 
 // StarEntry is one change of a user's balance.
@@ -105,7 +106,17 @@ func (a *App) starsOffered(ctx context.Context, q querier, invoiceID string) (in
 		Scan(&issue, &due, &today, &total, &open); err != nil {
 		return 0, err
 	}
-	return starsFor(issue, due, today, total, open), nil
+	return a.withinInvoiceCap(ctx, q, invoiceID, starsFor(issue, due, today, total, open))
+}
+
+// withinInvoiceCap trims n to what the invoice can still earn in total: payments made in parts share
+// the one cap.
+func (a *App) withinInvoiceCap(ctx context.Context, q querier, invoiceID string, n int64) (int64, error) {
+	var earned int64
+	if err := q.QueryRowContext(ctx, `SELECT coalesce(sum(stars), 0)::bigint FROM star_ledger WHERE invoice_id = $1 AND kind = 'earned'`, invoiceID).Scan(&earned); err != nil {
+		return 0, err
+	}
+	return max(min(n, starMaxPerInvoice-earned), 0), nil
 }
 
 // receiverUser is the user who receives a receivable: their email is the client's. "" when the
@@ -138,11 +149,11 @@ func (a *App) awardStars(ctx context.Context, tx *sql.Tx, invoiceID, paymentID, 
 		Scan(&issue, &due, &today, &total); err != nil {
 		return err
 	}
-	n := starsFor(issue, due, today, total, paidCents)
-	if n == 0 {
-		return nil
+	n, err := a.withinInvoiceCap(ctx, tx, invoiceID, starsFor(issue, due, today, total, paidCents))
+	if err != nil || n == 0 {
+		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO star_ledger (user_id, kind, stars, payment_id, invoice_id) VALUES ($1, 'earned', $2, $3, $4)
+	_, err = tx.ExecContext(ctx, `INSERT INTO star_ledger (user_id, kind, stars, payment_id, invoice_id) VALUES ($1, 'earned', $2, $3, $4)
 		ON CONFLICT (payment_id) DO NOTHING`, userID, n, paymentID, invoiceID)
 	return err
 }

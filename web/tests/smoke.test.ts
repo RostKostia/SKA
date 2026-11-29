@@ -107,7 +107,7 @@ describe("main pages render against the API's answers", () => {
     expect(text).toContain("Invoice discount (5%)");
     expect(text).toContain("Marketplace");
     expect(text).toContain("Discount active");
-    expect(text).toContain("5% off your next bill, up to €50.00");
+    expect(text).toContain("5% off your next bill");
   });
 
   it("stars can be spent only from 100", async () => {

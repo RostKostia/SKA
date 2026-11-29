@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { redeemStars } from "@/app/(app)/actions";
 import { Badge } from "@/components/ui/Badge";
-import { formatMoney } from "@/lib/format";
 import type { Stars } from "@/lib/api/types";
 
 // One way to spend stars: a row like the menu's own links, with what it costs underneath.
@@ -59,7 +58,7 @@ export function StarMenu({ stars }: { stars: Stars }) {
                 Discount active{stars.discounts_ready > 1 ? ` (${stars.discounts_ready})` : ""}
               </span>
               <span className="block text-xs">
-                {discount.percent}% off your next bill, up to {formatMoney(discount.max_cents, "EUR")}
+                {discount.percent}% off your next bill
               </span>
             </p>
           </div>

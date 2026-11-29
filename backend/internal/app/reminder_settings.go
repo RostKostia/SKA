@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"html"
 	"strconv"
 	"strings"
 	"time"
@@ -142,14 +143,14 @@ type reminderSlot struct{ Kind, Tone, Label, Subject, Body string }
 
 // The starting wording of each reminder, in Kerdos's placeholders. Saving an edit makes it the user's.
 var reminderSlots = []reminderSlot{
-	{"upcoming", "", "Before the due date", "Reminder: invoice {{invoiceNumber}} is due on {{dueDate}}",
-		"Hi {{customerName}},\n\nA friendly reminder that invoice {{invoiceNumber}} for {{amount}} {{currency}} is due on {{dueDate}}.\n\nThank you!"},
-	{"overdue", "polite", "Overdue: polite", "Invoice {{invoiceNumber}} is {{daysOverdue}} days overdue",
-		"Hi {{customerName}},\n\nInvoice {{invoiceNumber}} for {{amount}} {{currency}} was due on {{dueDate}} and is now {{daysOverdue}} days overdue. If you have already paid, thank you, and please ignore this message."},
-	{"overdue", "firm", "Overdue: firm", "Payment needed: invoice {{invoiceNumber}}",
-		"Hi {{customerName}},\n\nInvoice {{invoiceNumber}} for {{amount}} {{currency}} is {{daysOverdue}} days overdue (it was due on {{dueDate}}). Please pay it today or tell us when we can expect payment."},
+	{"upcoming", "", "Before the due date", "Payment reminder: invoice {{invoiceNumber}} due on {{dueDate}}",
+		"Dear {{customerName}},\n\nThis is a courtesy reminder that invoice {{invoiceNumber}} is due for payment on {{dueDate}}.\n\nInvoice: {{invoiceNumber}}\nAmount due: {{amount}} {{currency}}\nDue date: {{dueDate}}\n\nIf you have already arranged payment, please disregard this message."},
+	{"overdue", "polite", "Overdue: polite", "Payment reminder: invoice {{invoiceNumber}} is overdue",
+		"Dear {{customerName}},\n\nOur records show that invoice {{invoiceNumber}} has not yet been paid and is now past its due date.\n\nInvoice: {{invoiceNumber}}\nAmount due: {{amount}} {{currency}}\nDue date: {{dueDate}}\nDays overdue: {{daysOverdue}}\n\nIf you have already made this payment, thank you, and please disregard this message. Otherwise, we would be grateful if you could arrange payment at your earliest convenience."},
+	{"overdue", "firm", "Overdue: firm", "Overdue invoice {{invoiceNumber}}: payment required",
+		"Dear {{customerName}},\n\nInvoice {{invoiceNumber}} remains unpaid despite our earlier reminder. Please arrange payment in full today, or reply to this email to let us know when we can expect it.\n\nInvoice: {{invoiceNumber}}\nAmount due: {{amount}} {{currency}}\nDue date: {{dueDate}}\nDays overdue: {{daysOverdue}}\n\nIf there is a problem with the invoice, please tell us so that we can resolve it."},
 	{"overdue", "final", "Overdue: final", "Final notice: invoice {{invoiceNumber}}",
-		"Hi {{customerName}},\n\nThis is the final reminder for invoice {{invoiceNumber}}, {{amount}} {{currency}}, now {{daysOverdue}} days overdue. Please pay today, or reply to agree a plan."},
+		"Dear {{customerName}},\n\nThis is our final reminder about invoice {{invoiceNumber}}, which remains unpaid after repeated reminders. Please settle the amount due today.\n\nInvoice: {{invoiceNumber}}\nAmount due: {{amount}} {{currency}}\nDue date: {{dueDate}}\nDays overdue: {{daysOverdue}}\n\nIf you are unable to pay in full, reply to this email today so that we can agree a payment plan. If we do not hear from you, we will have to consider further steps to recover the amount."},
 }
 
 // ReminderTemplate is one reminder's subject and body for a user.
@@ -252,14 +253,19 @@ type ReminderPreview struct {
 	Unknown     []string `json:"unknown_placeholders"`
 }
 
-// PreviewReminder renders a wording with sample values, and says which placeholders are unknown.
-func (a *App) PreviewReminder(subject, body string) ReminderPreview {
+// PreviewReminder renders a wording with sample values and the company's signature, and says which
+// placeholders are unknown.
+func (a *App) PreviewReminder(ctx context.Context, subject, body string) (ReminderPreview, error) {
+	sig, err := a.companySignature(ctx, a.DB)
+	if err != nil {
+		return ReminderPreview{}, err
+	}
 	v := sampleVars()
 	return ReminderPreview{
-		Subject: remind.Render(subject, v), Body: remind.Render(body, v),
-		HTMLSubject: remind.RenderHTML(subject, v), HTMLBody: remind.RenderHTML(body, v),
+		Subject: remind.Render(subject, v), Body: remind.Render(body, v) + "\n\n" + sig.text(),
+		HTMLSubject: remind.RenderHTML(subject, v), HTMLBody: remind.RenderHTML(body, v) + "\n\n" + html.EscapeString(sig.text()),
 		Unknown: append([]string{}, remind.Unknown(subject, body)...),
-	}
+	}, nil
 }
 
 // SendTestReminder emails the wording, filled in with sample values, to the user themselves.
@@ -272,8 +278,12 @@ func (a *App) SendTestReminder(ctx context.Context, u User, subject, body string
 	if err != nil {
 		return err
 	}
+	sig, err := a.companySignature(ctx, a.DB)
+	if err != nil {
+		return err
+	}
 	v := sampleVars()
-	text := remind.Render(body, v) + "\n\n(This is a test with sample values. Nothing was sent to a client.)"
+	text := remind.Render(body, v) + "\n\n" + sig.text() + "\n\n(This is a test with sample values. Nothing was sent to a client.)"
 	if _, err := a.Mailer.Send(ctx, mail.Message{To: acc.Email, Subject: "[Test] " + remind.Render(subject, v), Body: text}); err != nil {
 		return conflict("test_not_sent", "the test email could not be sent: "+emailProblem(err.Error()))
 	}

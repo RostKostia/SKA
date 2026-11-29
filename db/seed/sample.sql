@@ -30,14 +30,49 @@ VALUES ('Default', true, '{}', 3, 3);
 INSERT INTO message_templates (kind, tone, subject, body) VALUES
     ('invoice', NULL, 'Invoice {invoice_number} from {company_name}',
      'Hi {client_name}, here is invoice {invoice_number} for {amount}, due on {due_date}. You can pay in one tap: {payment_link}'),
-    ('upcoming', NULL, 'Invoice {invoice_number} is due on {due_date}',
-     'Hi {client_name}, a friendly reminder that invoice {invoice_number} for {amount} is due on {due_date}. {payment_link}'),
-    ('overdue', 'polite', 'Reminder: invoice {invoice_number}',
-     'Hi {client_name}, a friendly reminder that invoice {invoice_number} for {amount} is still open. You can pay in one tap: {payment_link}'),
-    ('overdue', 'firm', 'Invoice {invoice_number} is {days_overdue} days overdue',
-     'Hi {client_name}, invoice {invoice_number} ({amount}) is now {days_overdue} days overdue. Please pay it today: {payment_link}'),
+    ('upcoming', NULL, 'Payment reminder: invoice {invoice_number} due on {due_date}',
+     'Dear {client_name},
+
+This is a courtesy reminder that invoice {invoice_number} is due for payment on {due_date}.
+
+Invoice: {invoice_number}
+Amount due: {amount}
+Due date: {due_date}
+
+If you have already arranged payment, please disregard this message.'),
+    ('overdue', 'polite', 'Payment reminder: invoice {invoice_number} is overdue',
+     'Dear {client_name},
+
+Our records show that invoice {invoice_number} has not yet been paid and is now past its due date.
+
+Invoice: {invoice_number}
+Amount due: {amount}
+Due date: {due_date}
+Days overdue: {days_overdue}
+
+If you have already made this payment, thank you, and please disregard this message. Otherwise, we would be grateful if you could arrange payment at your earliest convenience.'),
+    ('overdue', 'firm', 'Overdue invoice {invoice_number}: payment required',
+     'Dear {client_name},
+
+Invoice {invoice_number} remains unpaid despite our earlier reminder. Please arrange payment in full today, or reply to this email to let us know when we can expect it.
+
+Invoice: {invoice_number}
+Amount due: {amount}
+Due date: {due_date}
+Days overdue: {days_overdue}
+
+If there is a problem with the invoice, please tell us so that we can resolve it.'),
     ('overdue', 'final', 'Final notice: invoice {invoice_number}',
-     'Final notice: invoice {invoice_number} ({amount}) is {days_overdue} days overdue. Please pay today, or reply to agree a plan. {payment_link}'),
+     'Dear {client_name},
+
+This is our final reminder about invoice {invoice_number}, which remains unpaid after repeated reminders. Please settle the amount due today.
+
+Invoice: {invoice_number}
+Amount due: {amount}
+Due date: {due_date}
+Days overdue: {days_overdue}
+
+If you are unable to pay in full, reply to this email today so that we can agree a payment plan. If we do not hear from you, we will have to consider further steps to recover the amount.'),
     ('receipt', NULL, 'Payment received for invoice {invoice_number}',
      'Hi {client_name}, thank you. We received {amount} for invoice {invoice_number}.'),
     ('owner_summary', NULL, 'Who owes you money',
