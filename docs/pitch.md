@@ -37,7 +37,7 @@ Read at a calm pace, about 130 words a minute. Brackets are stage directions, no
 
 ### 4. Demo video (1:10), Artem
 
-[A screen recording of the working app, played with the sound off; Artem talks over it. The slide after it has three screenshots as a backup in case the video doesn't play. There is no live demo: the app has no pay page yet and the stage shouldn't depend on Wi-Fi or a sandbox. How to record it: see the checklist in [project-description.md](../project-description.md#the-2-minute-demo).]
+[A screen recording of the working app, played with the sound off; Artem talks over it. The slide after it has three screenshots as a backup in case the video doesn't play. There is no live demo: the app has no pay page yet and the stage shouldn't depend on Wi-Fi or a sandbox.]
 
 1. **Chat (0:15).** [The video types "Invoice Kostas €120".]
    > I just type, like I would text a friend: "Invoice Kostas, 120 euros." Claude reads it, finds Kostas in my clients and fills in the invoice.

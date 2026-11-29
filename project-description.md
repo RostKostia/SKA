@@ -1,17 +1,8 @@
 # Kerdos
 
-**Kerdos** (κέρδος, Greek for "profit") is an invoicing and collections service built into the bank's app. It helps small businesses in Cyprus get paid on time and see cash gaps before they happen: you type one sentence, and AI turns it into an invoice. It is built on Claude and the Bank of Cyprus APIs, with Jinius for e-invoicing.
+**Kerdos** (κέρδος, Greek for "profit") is an invoicing and collections service built into the bank's app. It helps small businesses in Cyprus get paid on time and see cash gaps before they happen. You type one sentence, and AI turns it into an invoice. It is built on Claude, the Bank of Cyprus APIs and Jinius for e-invoicing.
 
-This document is the one place for the whole project: the idea, the demo, how to run it, the integrations and what is still open. The folders keep only short technical references (see [Where the rest lives](#where-the-rest-lives)).
-
-## The hackathon
-
-- **Event:** Bank of Cyprus Fintech Hackathon 7.0, 27–29 November 2026, IDEA Innovation Center, Nicosia. https://bochackathon.net/en/
-- **Team:** Kerdos (same name as the product), 3 people.
-- **Track:** #4 Fintech for SMEs & Entrepreneurship (also touches #3 Open Banking & Embedded Finance).
-- **Prizes:** €7k / €4k / €2k, plus €2k for Best use of Jinius APIs, a key target for us.
-- **Rules:** a working MVP, and the code in a public repo under CC BY-SA 4.0.
-- **Judging:** innovation, technical soundness, automated data visualisation, use of open APIs, feasibility, and commercial or social impact.
+Kerdos was built at the Bank of Cyprus Fintech Hackathon 7.0 (27–29 November 2026, IDEA Innovation Center, Nicosia), track #4: Fintech for SMEs & Entrepreneurship. The pitch and the business model are in [docs/pitch.md](docs/pitch.md).
 
 ## The problem
 
@@ -22,60 +13,39 @@ Cafés, tradespeople and freelancers rarely fail for lack of customers. They fai
 
 ## What Kerdos does
 
-1. **Invoice in one sentence.** "Invoice Kostas, 3 hours at €40" becomes an invoice. It goes out at once with a payment link, plus an email copy.
-2. **Chases payments for you.** Reminders start after the due date and get firmer each time (polite → firm → final). The owner always sees who owes what.
-3. **Warns you before you go negative.** The forecast combines the bank balance, upcoming bills, and each unpaid invoice on the day *that client* usually pays: "In 12 days you'll be €800 negative."
-4. **Lets you act early.** When a gap is coming, the owner sees who owes what and can remind any client at once.
-
-Planned after the first brief, not built yet: Google Sheets sync and export (only the CSV export exists so far), Gmail reminders with editable templates and an optional Claude draft, and a spending forecast by category against a monthly budget (alert above 80%). The cash-gap forecast stays the headline.
-
-**Out of scope:** physical cash in the till (the bank can't see it) and a WhatsApp channel (email only for the MVP).
-**Nice to have, if time allows:** Greek / English / Russian translation for expats, a client reliability score, and a "what if" chat ("Can I afford to hire someone?").
+1. **Invoice in one sentence.** "Invoice Kostas, 3 hours at €40" becomes an invoice. Claude reads the message, finds the client and fills in the lines.
+2. **A proper invoice.** The invoice form puts a VAT rate on every line: 19, 9, 5 and 3%, 0%, and the exempt categories Jinius knows, with the exemption reason printed. VAT is rounded per line, as the database stores it. Serial numbers (`KRD-2026-0001`) are given per year and never reused.
+3. **E-invoicing through Jinius.** The invoice is issued on Jinius with its PDF attached, then emailed with the same PDF and a pay link. A client who isn't on Jinius gets the email only. Every 15 minutes, and on **Sync with Jinius**, Kerdos sends what failed and brings back Jinius's status: approved, paid, rejected or voided. **Import from Jinius** brings in invoices already on Jinius, both issued and received. Several Jinius accounts can be used: the Invoices page shows the connected account's invoices.
+4. **Chases payments for you.** Reminders start around the due date and get firmer each time (polite → firm → final). Each one carries the invoice PDF and the pay link. The owner sees every email sent and who owes what.
+5. **Pays your bills.** A supplier's invoice opens in the same form, with **Pay now** or **Delay decision**. Paying takes the money off the balance and, once real payments are on, tells Jinius (OneBank, or "marked as paid" for the supplier to confirm).
+6. **Rewards early payers.** A client who pays early earns stars. 100 stars buy a 2% discount, up to €50, on their next bill.
+7. **Warns you before you go negative.** The forecast combines the bank balance, upcoming bills, and each unpaid invoice on the day *that client* usually pays: "In 12 days you'll be €800 negative." A spending estimate shows the monthly range per category.
 
 ## Value for the bank
 
 - Invoices and payments flow through Jinius and BoC accounts.
-- A small fee on each invoice paid through a Kerdos payment link, like card acquiring (a working assumption, see [docs/pitch.md](docs/pitch.md#business-model)).
+- The bank earns a small fee on each invoice paid through a Kerdos payment link, like card acquiring (a working assumption, see [docs/pitch.md](docs/pitch.md#business-model)).
 - Business clients stay, because their invoicing lives in the bank's app.
 - It brings new SME clients to BoC.
-
-## The 2-minute demo
-
-There is no live demo on stage: the pitch plays a screen recording of the app (about 1:10), with three screenshots as a backup. The recording shows:
-
-1. The owner types **"Invoice Kostas €120"** in Chat. The invoice email goes out at once with its payment link.
-2. On the Debtors or Invoices page, **Remind now** on Andreas's overdue invoice sends a polite reminder at once. Automatic reminders follow the rules shown on the Reminders page.
-3. The **Reminders** page shows every email Kerdos sent, and **Debtors** shows who owes what.
-
-The commands for each step are under [Run the demo](#run-the-demo).
-
-**Before recording the video:**
-
-- Set `KERDOS_BANK=mock`, so the demo never waits on the bank sandbox.
-- Email is real when the `SMTP_*` settings are filled in (Gmail). Check every sample client's address first, or leave `SMTP_*` empty so emails are only logged.
-- To show the email arriving, point Kostas at an inbox you can film: `UPDATE counterparties SET email = '<your test inbox>' WHERE name LIKE 'Kostas%';`
-- Reset the story before each rehearsal: `curl -X POST localhost:8080/api/demo/reset` (there is no button for it in the app).
-- Don't show the Forecast page in the video: it still has the old "Get €800 now" financing button.
-- Keep the video file on the laptop as well as in the deck, and take three screenshots (Chat, Remind now on Debtors, Reminders) for the backup slide.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-  owner["Business owner<br/>chat and dashboard"] --> web["Frontend<br/>Next.js, web/"]
-  client["Client's phone<br/>pay page"] --> web
+  owner["Business owner<br/>chat, invoices, dashboard"] --> web["Frontend<br/>Next.js, web/"]
+  client["Client<br/>email with PDF and pay link"] --> web
   web -->|JSON API| api["Backend<br/>Go, backend/"]
   api --> db[("PostgreSQL<br/>db/")]
   api -->|"consent, balance, statement"| boc["Bank of Cyprus<br/>PSD2 APIs"]
-  api -->|"e-invoice and payment link"| jinius["Jinius<br/>(mock for now)"]
+  api -->|"e-invoices, PDFs, statuses, import"| jinius["Jinius<br/>Integrations API v3"]
   api -->|"reads chat messages"| claude["Claude API"]
   api -->|"invoices, reminders, receipts"| mail["Email<br/>SMTP / Gmail"]
 ```
 
-- **Database:** the business rules live in PostgreSQL views and functions: overdue status, reminders due, the forecast, financing. The API and the tests use the same rules. Details: [`db/README.md`](db/README.md); the data model and the team decisions: [`docs/data-model.md`](docs/data-model.md).
-- **Backend:** a Go JSON API that owns all logic and every integration. Each outside service sits behind an interface with a mock, so **the demo never depends on a service being up**. Its endpoint table in [`backend/README.md`](backend/README.md) is the contract; `web/lib/api/types.ts` mirrors its JSON.
+- **Database:** the business rules live in PostgreSQL views, functions and checks: overdue status, reminders due, the forecast, which payments count, stars. The API and the tests use the same rules. Details: [`db/README.md`](db/README.md). The data model and the decisions behind it: [`docs/data-model.md`](docs/data-model.md).
+- **Backend:** a Go JSON API that owns all logic and every integration. Each outside service sits behind an interface with a mock, so the app works even when a sandbox is down. Its endpoint table in [`backend/README.md`](backend/README.md) is the contract, and `web/lib/api/types.ts` mirrors its JSON.
 - **Frontend:** a Next.js app in `web/` that only shows what the backend returns ([`web/README.md`](web/README.md)).
-- **Settings:** only through environment variables; every one is in [`.env.example`](.env.example). No secrets in the repo.
+- **Settings:** only through environment variables, every one listed in [`.env.example`](.env.example). No secrets in the repo.
 
 ## Quick start
 
@@ -107,19 +77,17 @@ npm install
 npm run dev
 ```
 
-**Database created before 27 Nov?** The schema was rewritten in place (still migration 1), so an older local database must be emptied first: `docker compose -f db/compose.yaml --env-file db/.env down -v` deletes it; then run step 1 again.
+No keys are needed: the bank, Jinius, email and chat parsing all have working mocks. Add `ANTHROPIC_API_KEY`, the `SMTP_*` settings, `KERDOS_BANK=boc` with the `BOC_*` settings, or a Jinius client id and secret (in `.env` or on the Account page) to switch the real ones on.
 
-No keys are needed: the bank, Jinius, email and chat parsing all have working mocks. Add `ANTHROPIC_API_KEY`, the `SMTP_*` settings or `KERDOS_BANK=boc` with the `BOC_*` settings to switch the real ones on.
-
-**Database created on 27 or 28 Nov?** Run the `migrate up` command from step 1 again: it adds sign-in (`000002_accounts`) and keeps your data.
+**Updating an existing database:** run the `migrate up` command from step 1 again. It applies the new migrations and keeps your data.
 
 **Sign-in.** By default (`KERDOS_AUTH=dev`) there is no sign-in: everyone acts as the owner, which keeps the curl commands above simple. Set `KERDOS_AUTH=accounts` in `.env` and restart the backend to require accounts. The first person to open the app creates the owner account; the owner invites the others from the Team page. Add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for "Continue with Google". With accounts on, the curl commands need a session: sign in with `POST /api/auth/login` and send the `kerdos_session` cookie back.
 
 On Windows PowerShell, several of these commands need small changes: see [Windows (PowerShell)](#windows-powershell) below.
 
-### Run the demo
+### Try it
 
-In the app's Chat, send "Invoice Kostas €120". Then press Remind now on Andreas's overdue invoice (Debtors or Invoices page) and open the Reminders page. The app has no Skip time button and no pay page: to move time forward, use `curl -X POST localhost:8080/api/demo/skip -d '{"days":3}'`. `curl -X POST localhost:8080/api/demo/reset` starts the story again. Every step as an API call: [`backend/README.md`](backend/README.md#the-demo-through-the-api).
+In the app's Chat, send "Invoice Kostas €120". Then press **Remind now** on an overdue invoice (Debtors or Invoices page), and open the Reminders page to see the email. To write an invoice line by line, use **New invoice** on the Invoices page. Two demo controls are only in the API: `curl -X POST localhost:8080/api/demo/skip -d '{"days":3}'` moves time forward, and `curl -X POST localhost:8080/api/demo/reset` restores the sample data. Every step as an API call: [`backend/README.md`](backend/README.md#the-demo-through-the-api).
 
 ## Windows (PowerShell)
 
@@ -187,53 +155,39 @@ go test ./internal/httpapi/
 
 ## Integrations
 
-Every integration has a mock behind the same interface. If an API blocks progress for more than about an hour, we stay on the mock: the demo must never break.
+Every integration has a mock behind the same interface, so the app keeps working when a service is down.
 
-| Service | What Kerdos uses it for | Status (28 Nov) | Settings |
+| Service | What Kerdos uses it for | Status | Settings |
 |---|---|---|---|
 | **Claude** | Reads chat messages ("Invoice Kostas €120") through tool use | Works with a key. Any failure falls back to the rule-based parser | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` |
-| **Bank of Cyprus** PSD2 sandbox ([portal](https://developer.bankofcyprus.com)) | Consent, accounts, balance, statement; incoming payments matched to invoices by number | App "Kerdos" registered, app token works. The client is tested against the documentation's samples. The consent screen in the sandbox stops at the OTP step, so a live sync hasn't run yet (question for the BoC mentors). How to connect: [backend/README.md](backend/README.md#connecting-the-boc-sandbox). Use `KERDOS_BANK=mock` for the demo. The Payments API ("pay by bank") is planned for "Pay now" | `KERDOS_BANK=boc`, `BOC_*` |
-| **Jinius** (BoC B2B: e-invoicing, payments) | Sending the e-invoice with a payment link | Mock: the payment link is Kerdos's own pay page. Registration at https://b2b.integration.platform.cy is submitted and waiting for approval; then the client id and secret come from Settings → Developer. The API has `/v3/invoices` and `/v3/remittances` | `JINIUS_API_KEY` (not used yet) |
-| **Email** | Invoice copies, reminders, receipts, the owner's summary | Real over SMTP (tested with Gmail and an app password), or only logged when `SMTP_HOST` is empty. Chat reports what really happened to each email; a failed one says why, and stays failed until it is retried (`POST /api/messages/{id}/retry`). Nothing is emailed about a cancelled invoice, and paid invoices are never chased | `SMTP_*` |
-| **"Pay now"** | The client pays the invoice from its link | Simulated: no signed BoC payment initiation yet | |
+| **Jinius** (BoC B2B platform, Integrations API v3) | Issuing e-invoices with their PDF, status sync, importing issued and received invoices, telling Jinius a bill was paid, finding the company's details | Works on the integration environment. Connect an account on the Account page (client id and secret, stored encrypted), or put the keys in `.env` as a fallback. Details: [docs/jinius.md](docs/jinius.md) | `JINIUS_BASE_URL`, `JINIUS_CLIENT_ID`, `JINIUS_CLIENT_SECRET`, `KERDOS_TOKEN_KEY` |
+| **Bank of Cyprus** PSD2 sandbox ([portal](https://developer.bankofcyprus.com)) | Consent, accounts, balance, statement. Incoming payments are matched to invoices by number | The client is built and tested against the documentation's samples. In the sandbox, the consent screen stops at the OTP step. How to connect: [backend/README.md](backend/README.md#connecting-the-boc-sandbox) | `KERDOS_BANK=boc`, `BOC_*` |
+| **Email** | Invoices with their PDF, reminders, receipts, the owner's summary | Real over SMTP (tested with Gmail and an app password), or only logged when `SMTP_HOST` is empty. A failed email says why and can be retried | `SMTP_*` |
+| **Paying** | The client paying an invoice; the owner paying a bill | Simulated for now (`KERDOS_MOCK_PAYMENTS=1`, the default): no Jinius call, only the balance moves. With `0`, bills are paid through Jinius | `KERDOS_MOCK_PAYMENTS` |
 
 ## Status
 
 | Part | State |
 |---|---|
-| Database schema, demo data, rules | Done; checked by `db/tests/demo_story.sql` |
-| Backend API (chat, invoices, reminders, forecast, financing, pay page, demo controls) | Prototype; checked by an end-to-end test through the API |
-| Next.js frontend (`web/`): overview, chat, invoices in both directions with CSV export, debtors, forecast and financing, reminders | Built on the backend API |
-| Google Sheets sync, XLSX export | Not built yet. The web app's Invoices page exports CSV |
-| Accounts: email and password or Google sign-in, an owner and invited members, account and team pages | Built; on with `KERDOS_AUTH=accounts` (the default, `dev`, has no sign-in) |
-| Budgets, editing reminder rules and templates, Claude-drafted reminders | Not built yet |
-| The client's pay page, a bank connection page and a Retry button for failed emails in the web app | Not built yet; the backend endpoints are ready (see [`web/README.md`](web/README.md)) |
+| Database schema, sample data, rules | Done. Checked by `db/tests/` |
+| Backend API: chat, invoices, e-invoicing, reminders, bills, stars, forecast, estimate | Working. Covered by unit tests and end-to-end tests through the API, with a fake Jinius |
+| Frontend: overview, chat, invoices in both directions with the invoice form and PDF, debtors, forecast, estimate, reminders, account and team | Working |
+| Accounts: email and password or Google sign-in, an owner and invited members | Working with `KERDOS_AUTH=accounts` (the default, `dev`, has no sign-in) |
+| Import and export: CSV, Google Sheets | Working (Google Sheets needs Google sign-in and `KERDOS_TOKEN_KEY`) |
+| Live mode | **Go live** on the Invoices page removes the sample invoices and refuses mock invoices from then on |
+| The client's pay page in the web app | Not built: the backend's `GET/POST /api/pay/{token}` is ready. Pay links in emails show `KERDOS_PAY_LINK_URL` (default `https://pay.kerdos.cy`, a placeholder address) |
+| Real payments | Simulated. Neither BoC payment initiation nor Jinius OneBank is connected yet |
+| Several Jinius accounts | The Invoices page and the Jinius actions follow the connected account; the dashboard and forecast still show all invoices together |
 
-All names, amounts and dates in the demo are sample data.
-
-Invoice financing ("Get €800 now") is still in the code and the API from the first plan, but it is no longer part of the product, the demo or the pitch (see [docs/pitch.md](docs/pitch.md#business-model)).
-
-### Open before the demo
-
-- **No pay page in the web app.** The client's page `/pay/{token}` doesn't exist in `web/` yet (the backend's `GET /api/pay/{token}` is ready). Pay links point to `KERDOS_PUBLIC_URL`, which is `localhost` by default, so nobody else can open them until the app is reachable on the network. The recorded demo doesn't need it.
-- **Reminders don't stop.** The sample policy leaves `max_reminders` empty, so after the third reminder Kerdos keeps sending the "final" tone. The plan is a maximum of 3.
-- **The demo video isn't recorded yet.**
-- **Real services:** BoC consent (OTP step) and Jinius access, see [Integrations](#integrations).
-- **Google Sheets, not decided:** the proposal for the demo is a service account that writes to one shared spreadsheet. Giving each user their own sheet needs Google sign-in first.
-
-### Sunday
-
-The deck and the 4-minute script follow [docs/pitch.md](docs/pitch.md): record the demo video and the backup screenshots, rehearse twice with the video, check that the public repo is up to date.
-
-**Principles:** 3 working features beat 6 broken ones. Keep the stack simple and easy to deploy.
+All names, amounts and dates in the sample data are made up.
 
 ## Where the rest lives
 
 ```
 backend/    Go API. backend/README.md: settings, the endpoint table (the API contract), emails, tests, code layout
-web/        Next.js frontend. web/README.md: run, pages, what is not built yet
-db/         PostgreSQL schema (migrations), sample data, demo test. db/README.md: setup, conventions, what the database computes, "Skip time"
-docs/       data-model.md: the data model and the team decisions behind it
+web/        Next.js frontend. web/README.md: run, pages
+db/         PostgreSQL schema (migrations), sample data, tests. db/README.md: setup, conventions, what the database computes
+docs/       pitch.md (pitch and business model), jinius.md (the Jinius integration), data-model.md (data model and decisions), testing.md, google-signin.md
 .env.example      every setting, with comments (copy to .env, never commit .env)
 ```
 

@@ -33,7 +33,7 @@ On Windows PowerShell, see [Windows (PowerShell)](../project-description.md#wind
 
 The last command walks the whole 2-minute demo and the safety rules against the sample data, prints one `ok` line per check and ends with `ALL DEMO STORY CHECKS PASSED`. It runs in a transaction that is rolled back, so it changes nothing.
 
-Before the demo, point Kostas at the second phone (the full checklist is in [project-description.md](../project-description.md#the-2-minute-demo)):
+Before a demo, point Kostas at a test inbox you can show:
 `UPDATE counterparties SET email = '<demo phone email>' WHERE name LIKE 'Kostas%';`
 
 Optional: pgAdmin (web UI) at http://127.0.0.1:5050, no login. The `Kerdos` server is pre-registered; it asks for `KERDOS_DB_PASSWORD` on first connect.
