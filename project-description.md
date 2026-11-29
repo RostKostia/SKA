@@ -1,6 +1,6 @@
 # Kerdos
 
-**Kerdos** (κέρδος, Greek for "profit") is an AI assistant that helps small businesses in Cyprus get paid on time and see cash gaps before they happen. It is built on Claude and the Bank of Cyprus APIs, with Jinius for e-invoicing.
+**Kerdos** (κέρδος, Greek for "profit") is an invoicing and collections service built into the bank's app. It helps small businesses in Cyprus get paid on time and see cash gaps before they happen: you type one sentence, and AI turns it into an invoice. It is built on Claude and the Bank of Cyprus APIs, with Jinius for e-invoicing.
 
 This document is the one place for the whole project: the idea, the demo, how to run it, the integrations and what is still open. The folders keep only short technical references (see [Where the rest lives](#where-the-rest-lives)).
 
